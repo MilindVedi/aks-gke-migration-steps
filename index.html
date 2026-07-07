@@ -1,0 +1,1061 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AKS → GKE Migration Runbook</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#F6F7F9; --card:#FFFFFF; --ink:#1B2733; --ink-soft:#4B5A68; --line:#E3E7EC;
+  --cobalt:#2B59C3; --cobalt-soft:#EAF0FC; --amber:#B45309; --amber-soft:#FDF3E7;
+  --green:#15803D; --green-soft:#E9F6EE;
+  --term-bg:#0D1117; --term-ink:#C9D1D9; --term-prompt:#3FB950; --term-line:#1C2530;
+  --r:10px;
+  --disp:'Space Grotesk',sans-serif; --body:'IBM Plex Sans',sans-serif; --mono:'IBM Plex Mono',monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion: reduce){ html{scroll-behavior:auto} *,*::before,*::after{transition:none!important;animation:none!important} }
+body{font-family:var(--body);background:var(--paper);color:var(--ink);font-size:15px;line-height:1.55}
+a{color:var(--cobalt)}
+button{font-family:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--cobalt);outline-offset:2px;border-radius:4px}
+code{font-family:var(--mono);font-size:.86em;background:var(--cobalt-soft);color:#1e3f8f;padding:.08em .38em;border-radius:5px;white-space:nowrap}
+.wrap{display:grid;grid-template-columns:290px 1fr;min-height:100vh}
+
+/* ---------- sidebar ---------- */
+.side{background:var(--ink);color:#DDE4EB;padding:26px 0 40px;position:sticky;top:0;height:100vh;overflow-y:auto}
+.brand{padding:0 24px 20px;border-bottom:1px solid #2A3A49}
+.brand .kicker{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#7E93A6}
+.brand h1{font-family:var(--disp);font-weight:700;font-size:21px;line-height:1.2;margin-top:6px;color:#fff}
+.brand h1 .arrow{color:var(--term-prompt)}
+.brand .sub{font-size:12.5px;color:#93A6B7;margin-top:6px}
+.side nav{padding:14px 12px}
+.navitem{display:flex;align-items:center;gap:11px;width:100%;text-align:left;background:none;border:0;color:#C4D0DB;padding:9px 12px;border-radius:8px;font-size:13.5px;transition:background .15s}
+.navitem:hover{background:#26374680}
+.navitem.active{background:#263746;color:#fff}
+.navitem .ph{font-family:var(--mono);font-size:11px;color:#7E93A6;min-width:16px}
+.navitem.active .ph{color:var(--term-prompt)}
+.navitem .dots{margin-left:auto;font-family:var(--mono);font-size:11px;color:#67798a}
+.navitem .dots.done{color:var(--term-prompt)}
+.side .foot{padding:18px 24px 0;font-size:11.5px;color:#67798a;border-top:1px solid #2A3A49;margin-top:10px}
+.progressbar{height:4px;background:#263746;border-radius:99px;margin:14px 24px 0;overflow:hidden}
+.progressbar>i{display:block;height:100%;width:0;background:var(--term-prompt);transition:width .3s}
+
+/* ---------- main ---------- */
+.main{padding:38px 48px 110px;max-width:920px}
+.phase-eyebrow{font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--cobalt)}
+.phase-title{font-family:var(--disp);font-weight:700;font-size:29px;margin:6px 0 8px}
+.phase-goal{color:var(--ink-soft);max-width:640px;margin-bottom:8px}
+.phase-meta{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 28px}
+.chip{font-family:var(--mono);font-size:11.5px;padding:4px 11px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink-soft)}
+.chip.alert{border-color:#F0D6B4;background:var(--amber-soft);color:var(--amber)}
+
+/* tutorial cards */
+.learn{margin:-8px 0 26px}
+.lbtn[aria-expanded="true"]{background:#0E7C7B;border-color:#0E7C7B;color:#fff}
+.lpanel{background:#EDF6F5;border:1px solid #CBE5E3;padding:16px 20px;font-size:14px;color:#1d4948;line-height:1.6}
+.lpanel p{margin:0 0 10px}
+.lpanel b{color:#0E7C7B}
+.lpanel code{background:#fff;border:1px solid #CBE5E3;color:#0b5f5e}
+.lpanel .terms{margin:12px 0 4px}
+.lpanel .terms dt{font-weight:600;color:#0E7C7B;margin-top:8px}
+.lpanel .terms dd{margin:1px 0 0 0;color:#2a5150}
+.lpanel .flow{font-family:var(--mono);font-size:12px;background:#fff;border:1px solid #CBE5E3;border-radius:8px;padding:11px 14px;overflow-x:auto;margin:12px 0;white-space:pre;color:#1d4948}
+.lpanel details{background:#fff;border:1px solid #CBE5E3;border-radius:8px;padding:10px 14px;margin-top:12px}
+.lpanel summary{cursor:pointer;font-weight:600;color:#0E7C7B}
+.lpanel details p{margin:8px 0 0}
+
+/* step card */
+.step{background:var(--card);border:1px solid var(--line);border-radius:var(--r);margin-bottom:18px;overflow:hidden}
+.step.done{border-color:#BFE3CC}
+.step-head{display:flex;align-items:flex-start;gap:14px;padding:16px 20px 0}
+.step-num{font-family:var(--mono);font-size:12px;color:var(--cobalt);background:var(--cobalt-soft);border-radius:7px;padding:5px 9px;margin-top:2px;white-space:nowrap}
+.step.done .step-num{color:var(--green);background:var(--green-soft)}
+.step-title{font-family:var(--disp);font-weight:700;font-size:17.5px;flex:1;padding-top:4px}
+.donebtn{border:1.5px solid var(--line);background:var(--card);border-radius:8px;font-size:12.5px;font-weight:600;color:var(--ink-soft);padding:6px 12px;white-space:nowrap;margin-top:2px;transition:all .15s}
+.donebtn:hover{border-color:var(--green);color:var(--green)}
+.step.done .donebtn{background:var(--green-soft);border-color:#BFE3CC;color:var(--green)}
+.step-body{padding:12px 20px 18px 20px}
+
+/* breadcrumb nav path */
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 12px}
+.crumbs .c{font-size:12.5px;font-weight:600;background:var(--paper);border:1px solid var(--line);border-radius:7px;padding:4px 10px;color:var(--ink)}
+.crumbs .c:first-child{background:var(--ink);color:#fff;border-color:var(--ink)}
+.crumbs .sep{color:#9AA8B5;font-size:12px}
+
+/* console instructions */
+.do{list-style:none;counter-reset:d}
+.do li{counter-increment:d;position:relative;padding:7px 0 7px 34px;border-bottom:1px dashed #EDF0F3;font-size:14.5px}
+.do li:last-child{border-bottom:0}
+.do li::before{content:counter(d);position:absolute;left:0;top:8px;width:22px;height:22px;border-radius:50%;background:var(--paper);border:1px solid var(--line);font-family:var(--mono);font-size:11px;display:flex;align-items:center;justify-content:center;color:var(--ink-soft)}
+.warn{display:flex;gap:10px;background:var(--amber-soft);border:1px solid #F0D6B4;border-radius:8px;padding:10px 14px;margin-top:12px;font-size:13.5px;color:#7c4a12}
+.warn b{color:var(--amber)}
+
+/* drawers */
+.drawers{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.dbtn{display:inline-flex;align-items:center;gap:7px;border-radius:8px;border:1.5px solid var(--line);background:var(--card);padding:7px 13px;font-size:12.5px;font-weight:600;color:var(--ink-soft);transition:all .15s}
+.dbtn .tw{transition:transform .18s;display:inline-block;font-size:10px}
+.dbtn[aria-expanded="true"] .tw{transform:rotate(90deg)}
+.dbtn.why[aria-expanded="true"]{background:var(--cobalt-soft);border-color:#C4D4F5;color:var(--cobalt)}
+.dbtn.cli[aria-expanded="true"]{background:var(--term-bg);border-color:var(--term-bg);color:var(--term-prompt)}
+.panel{display:none;margin-top:12px;border-radius:9px;overflow:hidden}
+.panel.open{display:block}
+.panel.whyp{background:var(--cobalt-soft);border:1px solid #D7E2F8;padding:14px 17px;font-size:14px;color:#22385f}
+.panel.whyp b{color:var(--cobalt)}
+.panel.clip{background:var(--term-bg);border:1px solid var(--term-bg)}
+.clip .tbar{display:flex;align-items:center;gap:8px;padding:9px 14px;border-bottom:1px solid var(--term-line)}
+.clip .tbar .lamp{width:10px;height:10px;border-radius:50%;background:#30404F}
+.clip .tbar .lamp:nth-child(2){background:#3d5260}.clip .tbar .lamp:nth-child(3){background:#4a6373}
+.clip .tbar .tlabel{margin-left:6px;font-family:var(--mono);font-size:11px;color:#7E93A6;letter-spacing:.08em}
+.clip .copy{margin-left:auto;background:none;border:1px solid var(--term-line);color:#8CA3B8;font-family:var(--mono);font-size:11px;border-radius:6px;padding:3px 10px}
+.clip .copy:hover{color:var(--term-prompt);border-color:var(--term-prompt)}
+.clip pre{padding:14px 16px;overflow-x:auto;font-family:var(--mono);font-size:12.7px;line-height:1.65;color:var(--term-ink)}
+.clip pre .p{color:var(--term-prompt)}
+.clip pre .cm{color:#6E7F91}
+
+/* extras: nav section + map + drills + reference */
+.navsec{padding:18px 24px 4px;font-family:var(--mono);font-size:10px;letter-spacing:.16em;color:#67798a;text-transform:uppercase}
+.mapwrap{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;overflow-x:auto}
+.mapwrap svg{min-width:820px;width:100%;height:auto;display:block;font-family:var(--body)}
+.mapc{cursor:pointer}
+.mapc rect{transition:stroke-width .12s}
+.mapc:hover>rect{stroke-width:2.6}
+.mapc.sel>rect{stroke-width:3}
+.mapinfo{margin-top:14px;background:var(--cobalt-soft);border:1px solid #C4D4F5;border-radius:9px;padding:14px 17px;font-size:14px;color:#22385f}
+.mapinfo h4{font-family:var(--disp);color:var(--cobalt);margin-bottom:5px}
+.gophase{margin-top:10px;border:1.5px solid var(--cobalt);background:#fff;color:var(--cobalt);border-radius:8px;padding:6px 13px;font-size:12.5px;font-weight:600}
+.gophase:hover{background:var(--cobalt);color:#fff}
+.drill{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;margin-bottom:16px}
+.drill.solved{border-color:#BFE3CC}
+.drill h3{font-family:var(--disp);font-size:16px}
+.drill .sym{font-family:var(--mono);font-size:12.3px;background:var(--term-bg);color:var(--term-ink);border-radius:8px;padding:11px 14px;margin:10px 0;white-space:pre-wrap}
+.drill .q{font-weight:600;margin:8px 0 4px}
+.opt{display:block;width:100%;text-align:left;background:var(--paper);border:1.5px solid var(--line);border-radius:8px;padding:9px 13px;margin:7px 0;font-size:13.8px;color:var(--ink)}
+.opt:hover{border-color:var(--cobalt)}
+.opt.ok{background:var(--green-soft);border-color:#7BC998;color:#14532d}
+.opt.no{background:#FBEBEB;border-color:#E8B4B4;color:#7f1d1d}
+.fb{font-size:13.3px;border-radius:8px;padding:10px 13px;margin-top:8px;display:none}
+.fb.show{display:block}
+.fb.good{background:var(--green-soft);color:#14532d}
+.fb.bad{background:#FBEBEB;color:#7f1d1d}
+.tipbox{display:none;margin-top:10px;background:var(--term-bg);color:var(--term-ink);font-family:var(--mono);font-size:12.3px;border-radius:8px;padding:10px 14px;overflow-x:auto}
+.tipbox.show{display:block}
+.tipbox b{color:var(--term-prompt);font-weight:500}
+.refsec{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;margin-bottom:18px}
+.refsec h3{font-family:var(--disp);font-size:17px;margin-bottom:10px}
+.refsec p{font-size:14px;color:var(--ink-soft);margin-bottom:10px}
+.rtable{width:100%;border-collapse:collapse;font-size:13.5px}
+.rtable th{text-align:left;font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft);padding:6px 8px;border-bottom:2px solid var(--line)}
+.rtable td{padding:8px;border-bottom:1px solid #EDF0F3;vertical-align:top}
+.rtable td:first-child{font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+.anat{font-family:var(--mono);font-size:14px;background:var(--term-bg);border-radius:9px;padding:14px 16px;margin:8px 0 12px;overflow-x:auto;white-space:nowrap}
+.anat span{padding:2px 6px;border-radius:5px;margin-right:4px}
+.a-bin{color:#8CA3B8}
+.a-verb{background:#1c3a6e;color:#9CC2FF}
+.a-res{background:#0d3d3c;color:#7FD8D6}
+.a-name{background:#4a3410;color:#F5C97B}
+.a-flag{background:#3a2a4d;color:#D3B8F5}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.3px;color:var(--ink-soft);margin-bottom:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.gsearch{width:100%;border:1.5px solid var(--line);border-radius:8px;padding:9px 13px;font-size:14px;font-family:var(--body);margin-bottom:8px}
+.gsearch:focus{border-color:var(--cobalt);outline:none}
+.gitem{padding:8px 0;border-bottom:1px dashed #EDF0F3;font-size:13.8px}
+.gitem b{color:var(--cobalt)}
+
+/* phase nav footer */
+.pnav{display:flex;justify-content:space-between;margin-top:34px;gap:12px}
+.pnav button{border:1.5px solid var(--line);background:var(--card);border-radius:9px;padding:11px 18px;font-size:13.5px;font-weight:600;color:var(--ink)}
+.pnav button:hover{border-color:var(--cobalt);color:var(--cobalt)}
+.pnav button:disabled{opacity:.35;cursor:default}
+.pnav button:disabled:hover{border-color:var(--line);color:var(--ink)}
+.note{font-size:12px;color:#8393a1;margin-top:26px}
+
+/* mobile */
+.menubtn{display:none}
+@media(max-width:900px){
+  .wrap{grid-template-columns:1fr}
+  .side{position:fixed;z-index:40;width:280px;transform:translateX(-100%);transition:transform .22s}
+  .side.open{transform:none;box-shadow:0 0 0 100vmax rgba(15,23,32,.45)}
+  .main{padding:70px 18px 90px}
+  .menubtn{display:flex;position:fixed;top:12px;left:12px;z-index:50;align-items:center;gap:8px;background:var(--ink);color:#fff;border:0;border-radius:9px;padding:9px 14px;font-size:13px;font-weight:600}
+}
+</style>
+</head>
+<body>
+<button class="menubtn" id="menubtn" aria-label="Open phases menu">☰ Phases</button>
+<div class="wrap">
+  <aside class="side" id="side">
+    <div class="brand">
+      <div class="kicker">Internal Runbook · v1</div>
+      <h1>AKS <span class="arrow">→</span> GKE<br>Migration Console</h1>
+      <div class="sub">Console-first steps · click <b>Why</b> to understand each move · click <b>CLI</b> for the terminal equivalent</div>
+    </div>
+    <div class="progressbar" aria-hidden="true"><i id="pbar"></i></div>
+    <nav id="nav" aria-label="Phases"></nav>
+    <div class="foot">Progress is kept in this browser session only (resets on refresh). Companion docs: Runbooks 01–04.</div>
+  </aside>
+
+  <main class="main" id="main"></main>
+</div>
+
+<script>
+/* ============ DATA ============ */
+const CRUMB = "☰ Menu";
+const PHASES = [
+{ id:"p0", ph:"00", title:"Project, APIs & guardrails", goal:"Make sure everyone is working in the right project, the services we need are switched on, and the free credits are protected by a budget alarm before anything is built.",
+  chips:["~20 min","UI only","Safe to redo"],
+  learn:{title:"New to cloud? Projects, APIs & billing in 3 minutes", body:`
+<p>“The cloud” just means renting computers and services from someone else's data centers instead of buying servers. Google Cloud (GCP) is Google's version of what Azure is at Microsoft. Everything you rent — networks, virtual machines, clusters — is called a <b>resource</b>, and every resource must live inside a <b>project</b>.</p>
+<p>A project is a labelled box: it decides <b>who can touch</b> the resources inside (permissions) and <b>who pays</b> for them (billing). If you've seen Azure: a project ≈ a subscription + resource group rolled into one.</p>
+<dl class="terms">
+<dt>Resource</dt><dd>Anything you create in the cloud — a network, a VM, a cluster, a secret.</dd>
+<dt>Project</dt><dd>The box all resources live in. Permission boundary + billing boundary.</dd>
+<dt>API (here)</dt><dd>Each GCP service has an on/off switch per project. “Enable the Kubernetes Engine API” just means “switch the Kubernetes service on for this project”. Enabling costs nothing.</dd>
+<dt>Billing budget</dt><dd>An alarm (not a brake) that emails us when spending crosses a threshold — protecting our free credits.</dd>
+</dl>
+<details><summary>Quick check: you create a VM but you were in the wrong project. Is it billed to the right place?</summary><p>No — resources are billed to (and secured by) whatever project they're created in. That's why step 1 of every session is checking the project picker.</p></details>`},
+  steps:[
+   {t:"Select the correct project", nav:["Top bar","Project picker"],
+    do:["Click the project picker next to the Google Cloud logo (top bar).","Select the team project, e.g. <code>myco-gke-prod</code>.","Confirm the project name now shows in the top bar."],
+    warn:"Every resource you create lands in whatever project is selected here. Creating things in the wrong project is the single most common beginner mistake — check this before every session.",
+    why:"GCP <b>projects</b> are the billing + permission boundary (roughly like an Azure resource group + subscription combined). All our networking, clusters and secrets must live in one agreed project so IAM roles and the free credits apply to them.",
+    cli:`gcloud config set project myco-gke-prod
+gcloud config get-value project   # verify`},
+   {t:"Enable the required APIs", nav:[CRUMB,"APIs & Services","Library"],
+    do:["Search for each API below and click <b>Enable</b>:","Kubernetes Engine API","Compute Engine API","Secret Manager API","Artifact Registry API","Certificate Manager API","Cloud DNS API","If a page shows <b>Manage</b> instead of Enable, it's already on — skip it."],
+    why:"Unlike Azure, GCP services are <b>off by default</b> per project. Enabling an API doesn't cost anything by itself — it just unlocks the service. If a later step fails with <i>\"API not enabled\"</i>, come back here.",
+    cli:`gcloud services enable \\
+  compute.googleapis.com container.googleapis.com \\
+  secretmanager.googleapis.com artifactregistry.googleapis.com \\
+  certificatemanager.googleapis.com dns.googleapis.com`},
+   {t:"Create a billing budget alarm", nav:[CRUMB,"Billing","Budgets & alerts","Create budget"],
+    do:["Name: <code>free-credit-guard</code>.","Scope: this project.","Amount: the total free credit value.","Thresholds: 50%, 80%, 100% — email alerts on.","Click <b>Create budget</b>."],
+    why:"A budget doesn't stop spending — it <b>warns</b> us before the free credits run out, so nobody discovers an empty credit pool at cutover time. Set it on day one; it takes two minutes and has saved many migrations.",
+    cli:`# Budgets are easiest in the UI. CLI version for reference:
+gcloud billing budgets create --billing-account=BILLING_ID \\
+  --display-name=free-credit-guard --budget-amount=300USD \\
+  --threshold-rule=percent=0.5 --threshold-rule=percent=0.8 \\
+  --threshold-rule=percent=1.0`}
+  ]},
+
+{ id:"p1", ph:"01", title:"VPC & subnet (with secondary ranges)", goal:"Build the network the clusters will live in — the GCP equivalent of our Azure VNet. The subnet carries two extra “secondary ranges” because on GKE, pods and services get real network IPs.",
+  chips:["~15 min","⚠ Irreversible choices","Needs the IP plan"],
+  learn:{title:"Networking 101: IP addresses, CIDR and virtual networks", body:`
+<p>Every machine that talks on a network needs an <b>IP address</b> — like a phone number (e.g. <code>10.10.0.5</code>). A <b>VPC</b> (virtual private cloud) is our own private phone network in Google's cloud: machines inside can call each other, and nobody outside can call in unless we allow it. On Azure this was called a VNet.</p>
+<p><b>CIDR notation</b> like <code>10.10.0.0/22</code> describes a <i>block</i> of addresses. The number after the slash says how much of the address is fixed: the bigger the number, the <b>smaller</b> the block. Rough sizes to memorize:</p>
+<div class="flow">/28 =     16 addresses   (tiny — control plane)
+/22 =  1,024 addresses   (our nodes)
+/20 =  4,096 addresses   (our services)
+/14 = 262,144 addresses  (our pods — huge on purpose)</div>
+<p>Why does the pod block need to be huge? On GKE, <b>every pod</b> (every running copy of an app) gets its own real IP from the network. Hundreds of nodes × ~110 pods each adds up fast — and these blocks <b>cannot be resized later</b>, which is why this phase says “irreversible”.</p>
+<dl class="terms">
+<dt>Subnet</dt><dd>A regional slice of the VPC that machines actually plug into.</dd>
+<dt>Secondary range</dt><dd>Extra address blocks attached to a subnet, reserved for pods and services.</dd>
+<dt>Private addresses</dt><dd>Ranges starting with <code>10.</code>, <code>172.16–31.</code>, <code>192.168.</code> only work <i>inside</i> private networks — the internet can't route to them. That's why our ranges all start with 10.x.</dd>
+</dl>
+<details><summary>Quick check: which holds more addresses, /14 or /22?</summary><p>/14 — smaller slash number = bigger block. /14 has 262,144 addresses; /22 has 1,024.</p></details>`},
+  steps:[
+   {t:"Create the VPC", nav:[CRUMB,"VPC network","VPC networks","Create VPC network"],
+    do:["Name: <code>core-vpc</code>.","Subnet creation mode: <b>Custom</b>.","Don't click Create yet — fill in the subnet panel first (next step)."],
+    warn:"Never pick <b>Automatic</b> mode. It creates a subnet in every region worldwide with preset ranges that can collide with other networks later.",
+    why:"A GCP <b>VPC</b> = our Azure <b>VNet</b>, with one twist: it's <b>global</b>. Subnets belong to regions, but the VPC itself spans all of them — so one VPC can later hold clusters in multiple regions without peering.",
+    cli:`gcloud compute networks create core-vpc \\
+  --subnet-mode=custom --bgp-routing-mode=regional`},
+   {t:"Create the subnet + two secondary ranges", nav:["(same wizard)","New subnet panel"],
+    do:["Name: <code>gke-prod-subnet</code> · Region: <code>asia-south1</code>.","IPv4 range: <code>10.10.0.0/22</code> — this is for the <b>nodes</b>.","Click <b>Create secondary IPv4 range</b> twice and add: <code>pods = 10.16.0.0/14</code> and <code>services = 10.20.0.0/20</code>.","<b>Private Google Access: On</b>.","Flow logs: On (defaults fine).","Click <b>Done</b>, then <b>Create</b> at the bottom."],
+    warn:"These ranges come from the IP plan in Runbook 02 §1 and <b>cannot be changed after the cluster exists</b>. Second cluster? Use that cluster's own row from the plan — ranges must never overlap.",
+    why:"GKE is <b>VPC-native</b>: every pod and every Kubernetes Service gets a real IP from these secondary ranges (on AKS with Azure CNI it's similar). Undersize the <code>pods</code> range and you cap how many nodes the cluster can ever have. <b>Private Google Access</b> lets our internet-less nodes still reach Google services (registry, secrets, logging) without NAT.",
+    cli:`gcloud compute networks subnets create gke-prod-subnet \\
+  --network=core-vpc --region=asia-south1 \\
+  --range=10.10.0.0/22 \\
+  --secondary-range=pods=10.16.0.0/14,services=10.20.0.0/20 \\
+  --enable-private-ip-google-access --enable-flow-logs`}
+  ]},
+
+{ id:"p2", ph:"02", title:"Egress: Cloud NAT", goal:"Give the (internet-less) private nodes a way OUT to the internet. Without this, the very first image pull from our Azure registry fails. This is the NAT Gateway you saw on some AKS clusters — here it's mandatory.",
+  chips:["~15 min","Blocks everything after it if skipped"],
+  learn:{title:"What is NAT? (why private machines can still reach the internet)", body:`
+<p>Our cluster machines will have only <b>private</b> IPs (10.x…), which the internet cannot route to. Great for security — nobody can reach them — but it cuts both ways: how do <i>they</i> download anything?</p>
+<p><b>NAT</b> (Network Address Translation) is the answer. Think of an office where no employee has a direct phone line, but reception does. When an employee calls out, the call goes via reception's public number, and reception remembers who made the call so the reply comes back to the right desk. Cloud NAT is that reception desk: private machines call out through its <b>public IPs</b>, replies find their way back, and still <b>nobody can call in</b>.</p>
+<div class="flow">pod (10.16.3.7, private) ──► Cloud NAT ──► internet sees nat-ip-1
+                                            (e.g. pulling an image from Azure ACR)
+internet ──► ✗ cannot initiate a connection inward</div>
+<dl class="terms">
+<dt>Egress</dt><dd>Traffic going OUT (cluster → internet). This is what NAT handles.</dd>
+<dt>Ingress</dt><dd>Traffic coming IN (internet → cluster). Handled later by the load balancer, never by NAT.</dd>
+<dt>Static IP</dt><dd>A public IP we reserve so it never changes — external systems can allowlist it once, forever.</dd>
+<dt>Cloud Router</dt><dd>A small helper resource NAT is attached to. You'll never touch it after creation.</dd>
+</dl>
+<details><summary>Quick check: with NAT set up, can someone on the internet connect to a pod?</summary><p>No. NAT is one-way — it lets private machines start conversations outward and routes replies back. Inbound connections need the load balancer (phase 08), which is deliberate and separate.</p></details>`},
+  steps:[
+   {t:"Reserve 2 static IPs for NAT", nav:[CRUMB,"VPC network","IP addresses","Reserve external static IP"],
+    do:["Name: <code>nat-ip-1</code> · Type: <b>Regional</b> · Region: <code>asia-south1</code> → <b>Reserve</b>.","Repeat for <code>nat-ip-2</code>.","📝 Record both IPs in the team sheet."],
+    why:"All outbound traffic from every cluster will appear to the world as these two IPs. Reserving them <b>now</b> means external systems (partner APIs, Azure-side firewalls, payment gateways) can allowlist us once — and the IPs survive if NAT is ever rebuilt.",
+    cli:`gcloud compute addresses create nat-ip-1 nat-ip-2 --region=asia-south1
+gcloud compute addresses list --filter="region:asia-south1"`},
+   {t:"Create Cloud NAT (+ its router)", nav:[CRUMB,"Network services","Cloud NAT","Create Cloud NAT gateway"],
+    do:["Gateway name: <code>core-vpc-nat</code> · Network: <code>core-vpc</code> · Region: <code>asia-south1</code>.","Cloud Router: <b>Create new</b> → <code>core-vpc-router</code>.","Source: <b>Primary and secondary ranges for all subnets</b>.","NAT IP addresses: <b>Manual</b> → select <code>nat-ip-1</code> and <code>nat-ip-2</code>.","Advanced → Logging: <b>Translation errors only</b> → <b>Create</b>."],
+    warn:"“All subnet ranges” must include <b>secondary</b> ranges — pods egress with their own IPs, and they need NAT just like nodes do.",
+    why:"Our nodes will have <b>no public IPs</b> (that's the point of a private cluster). Cloud NAT is the managed doorway for anything outbound that isn't a Google service: pulling from <b>Azure ACR</b>, Docker Hub, GitHub, apt updates, external APIs. One NAT covers every cluster in the region. Error-only logging surfaces port exhaustion without logging every connection.",
+    cli:`gcloud compute routers create core-vpc-router \\
+  --network=core-vpc --region=asia-south1
+
+gcloud compute routers nats create core-vpc-nat \\
+  --router=core-vpc-router --region=asia-south1 \\
+  --nat-all-subnet-ip-ranges \\
+  --nat-external-ip-pool=nat-ip-1,nat-ip-2 \\
+  --enable-logging --log-filter=ERRORS_ONLY`}
+  ]},
+
+{ id:"p3", ph:"03", title:"Firewall baseline + network test", goal:"Add the three ingress rules every cluster needs (GCP firewall rules ≈ Azure NSGs), then prove the whole network layer works with a 5-minute throwaway VM before any cluster is built.",
+  chips:["~25 min","Includes exit-criteria test"],
+  learn:{title:"Firewalls in 3 minutes", body:`
+<p>A <b>firewall</b> is a bouncer with a guest list: it inspects traffic and allows or blocks it based on rules. In GCP, inbound (<b>ingress</b>) traffic is <b>denied by default</b> — nothing gets in unless a rule explicitly allows it. So our job in this phase is writing the guest list, not building walls.</p>
+<p>Each rule says: traffic <b>from</b> these source IP ranges, <b>to</b> these ports/protocols → allow. A <b>port</b> is a numbered door on a machine (22 = SSH terminal access, 443 = HTTPS). GCP firewalls are <b>stateful</b>: if a connection is allowed in, its replies are automatically allowed out — you never write the reverse rule.</p>
+<dl class="terms">
+<dt>SSH (port 22)</dt><dd>Remote terminal access to a machine. We only allow it via Google's IAP proxy — never from the raw internet.</dd>
+<dt>IAP (Identity-Aware Proxy)</dt><dd>A Google service that checks <i>who you are</i> (your Google login + permissions) before tunnelling you to a machine. SSH without exposing anything publicly.</dd>
+<dt>Health check</dt><dd>Google's load balancers constantly ping your apps asking “alive?”. Those pings come from two fixed Google IP ranges — if we don't allowlist them, the LB thinks every app is dead.</dd>
+<dt>Source range</dt><dd>The “from where” of a rule, written in CIDR (phase 01 tutorial).</dd>
+</dl>
+<details><summary>Quick check: why don't we write a rule allowing traffic OUT to the internet?</summary><p>Two reasons: egress is allow-by-default in GCP, and the firewall is stateful — replies to allowed inbound connections flow automatically. Our three rules only need to cover what may come IN.</p></details>`},
+  steps:[
+   {t:"Create the 3 firewall rules", nav:[CRUMB,"VPC network","Firewall","Create firewall rule"],
+    do:["All three: Network <code>core-vpc</code> · Direction Ingress · Action Allow · Targets: all instances.","<b>allow-iap-ssh</b> — Source: <code>35.235.240.0/20</code> · TCP <code>22</code>.","<b>allow-internal</b> — Source: <code>10.10.0.0/22, 10.16.0.0/14, 10.20.0.0/20</code> · TCP, UDP + Other: <code>icmp</code>.","<b>allow-lb-health-checks</b> — Source: <code>130.211.0.0/22, 35.191.0.0/16</code> · TCP all ports."],
+    why:"Rule 1 allows SSH only through Google's <b>Identity-Aware Proxy</b> — nobody ever opens port 22 to the internet. Rule 2 lets nodes/pods/services talk to each other. Rule 3 admits Google's load-balancer <b>health checkers</b> — without it, the future HTTPS load balancer marks every backend unhealthy. The two “weird” source ranges in rules 1 & 3 are fixed Google-owned ranges: copy them exactly. Ingress is deny-by-default in GCP, so these allows are the whole story.",
+    cli:`gcloud compute firewall-rules create allow-iap-ssh \\
+  --network=core-vpc --direction=INGRESS --action=ALLOW \\
+  --rules=tcp:22 --source-ranges=35.235.240.0/20
+
+gcloud compute firewall-rules create allow-internal \\
+  --network=core-vpc --direction=INGRESS --action=ALLOW \\
+  --rules=tcp,udp,icmp \\
+  --source-ranges=10.10.0.0/22,10.16.0.0/14,10.20.0.0/20
+
+gcloud compute firewall-rules create allow-lb-health-checks \\
+  --network=core-vpc --direction=INGRESS --action=ALLOW \\
+  --rules=tcp --source-ranges=130.211.0.0/22,35.191.0.0/16`},
+   {t:"Validate: throwaway VM with no public IP", nav:[CRUMB,"Compute Engine","VM instances","Create instance"],
+    do:["Name <code>nat-test</code> · Region <code>asia-south1</code> · Machine <code>e2-micro</code>.","Networking → edit interface: Network <code>core-vpc</code>, Subnet <code>gke-prod-subnet</code>, <b>External IPv4: None</b> ← the whole point.","Create, wait for green, click <b>SSH</b> on its row (this uses IAP → tests rule 1).","In the terminal: <code>curl -s https://ifconfig.me</code> → must print nat-ip-1 or nat-ip-2.","Then: <code>curl -sI https://yourregistry.azurecr.io/v2/</code> → a <b>401 Unauthorized</b> is SUCCESS (connectivity works; login comes later).","✅ Both good → delete the VM (⋮ → Delete)."],
+    why:"This VM simulates a future cluster node: private, no internet of its own. If it can reach the world via our NAT IPs and touch ACR, the cluster will too. Testing with a ₹0.5 VM now beats debugging <code>ImagePullBackOff</code> on a live cluster later. This is the <b>exit gate</b> for the network phase.",
+    cli:`gcloud compute instances create nat-test --zone=asia-south1-a \\
+  --machine-type=e2-micro --subnet=gke-prod-subnet --no-address
+gcloud compute ssh nat-test --zone=asia-south1-a --tunnel-through-iap
+# inside the VM:
+#   curl -s https://ifconfig.me
+#   curl -sI https://yourregistry.azurecr.io/v2/
+gcloud compute instances delete nat-test --zone=asia-south1-a --quiet`}
+  ]},
+
+{ id:"p4", ph:"04", title:"Node service account", goal:"Create the least-privilege identity the cluster's VMs will run as — instead of the dangerously broad default account.",
+  chips:["~10 min","UI only"],
+  learn:{title:"Identities for machines: service accounts & IAM", body:`
+<p>People log in with a Google account. But machines and programs need identities too — those are <b>service accounts</b>. When a cluster VM writes a log line or pulls a container image, it does so <i>as</i> its service account, and GCP checks whether that identity is allowed to.</p>
+<p><b>IAM</b> (Identity and Access Management) is the permission system: you bind <b>roles</b> (bundles of permissions, like “Logs Writer”) to identities. Two questions are always separate: <b>authentication</b> — who are you? — and <b>authorization</b> — what may you do?</p>
+<p>The golden rule is <b>least privilege</b>: give an identity only what its job requires. Our nodes need to write logs/metrics and read images — five narrow roles. The tempting shortcut, the “default” service account, is close to project-wide admin: if one node were ever compromised, the attacker would inherit all of it. Least privilege turns a disaster into a contained incident.</p>
+<dl class="terms">
+<dt>Service account</dt><dd>An identity for a machine or program, e.g. <code>gke-node-sa@…iam.gserviceaccount.com</code>.</dd>
+<dt>Role</dt><dd>A named bundle of permissions, e.g. <i>Artifact Registry Reader</i> = may download images, nothing else.</dd>
+<dt>Binding</dt><dd>The act of attaching a role to an identity on a project.</dd>
+<dt>Least privilege</dt><dd>Minimum permissions to do the job. The single most important security habit in cloud work.</dd>
+</dl>
+<details><summary>Quick check: our nodes need to PULL images. Why not give them Artifact Registry <i>Admin</i>?</summary><p>Admin could also delete or overwrite every image. Reader covers the actual job; anything more is pure risk with zero benefit. Always ask “what does this identity actually do?” and grant exactly that.</p></details>`},
+  steps:[
+   {t:"Create gke-node-sa with 5 roles", nav:[CRUMB,"IAM & Admin","Service Accounts","Create service account"],
+    do:["Name: <code>gke-node-sa</code> → <b>Create and continue</b>.","Add roles (+ Add another role): Logs Writer · Monitoring Metric Writer · Monitoring Viewer · <b>Artifact Registry Reader</b> · Stackdriver Resource Metadata Writer.","Click <b>Done</b>."],
+    warn:"When creating the cluster later, you must actively pick this account — the wizard defaults to the Compute Engine <b>default</b> service account, which has near-Editor power on the whole project.",
+    why:"Every GKE node is a VM acting with an identity. Give nodes only what nodes need: write logs & metrics, and read images. <b>Artifact Registry Reader</b> is the role that later lets nodes pull our Azure images through the registry proxy with zero pull-secrets. If a node is ever compromised, the blast radius is these five roles — not the whole project.",
+    cli:`gcloud iam service-accounts create gke-node-sa
+for role in roles/logging.logWriter roles/monitoring.metricWriter \\
+  roles/monitoring.viewer roles/artifactregistry.reader \\
+  roles/stackdriver.resourceMetadata.writer; do
+  gcloud projects add-iam-policy-binding myco-gke-prod \\
+    --member="serviceAccount:gke-node-sa@myco-gke-prod.iam.gserviceaccount.com" \\
+    --role="$role" --condition=None
+done`}
+  ]},
+
+{ id:"p5", ph:"05", title:"Create the GKE cluster", goal:"The main event. One long wizard — the Networking tab is where all the pieces from phases 01–04 click together. First-timers: pair with a senior for this phase.",
+  chips:["~40 min + 15 min build","⚠ Pair with a senior","Networking tab is critical"],
+  learn:{title:"Kubernetes in 3 minutes (what a cluster actually is)", body:`
+<p>Modern apps ship as <b>containers</b> — a container packs the app plus everything it needs to run, so it behaves identically on any machine. Run a few containers, easy. Run hundreds across many machines, restarting crashed ones, scaling busy ones, spreading them for resilience — that's a full-time job. <b>Kubernetes (K8s)</b> is the system that does that job automatically.</p>
+<div class="flow">container  = the packaged app
+pod        = smallest K8s unit; wraps 1+ containers, gets its own IP
+node       = a VM that runs pods (our e2-standard-4 machines)
+node pool  = a group of identical nodes that scales together
+cluster    = all nodes + the control plane (the brain)</div>
+<p>Kubernetes is <b>declarative</b>: you tell it the desired state (“3 copies of this app, always”) and it works continuously to make reality match — a pod dies, a replacement appears. Nobody restarts things by hand.</p>
+<p><b>GKE</b> is Google running the hard part for you: the <b>control plane</b> (the brain) is managed, patched and made highly available by Google — same deal as AKS on Azure. We only manage nodes and what runs on them. A <b>regional</b> cluster spreads brain + nodes across 3 data centers (zones), so losing one zone doesn't take us down.</p>
+<dl class="terms">
+<dt>kubectl</dt><dd>The command-line remote control for a cluster (“kube-control”).</dd>
+<dt>Autoscaling</dt><dd>The cluster adds nodes when pods don't fit, removes them when idle — capacity follows demand.</dd>
+<dt>Workload Identity</dt><dd>Lets a pod prove “I am app X” to Google services using IAM — no password files hidden inside the cluster. We switch it on at birth because retrofitting is painful.</dd>
+</dl>
+<details><summary>Quick check: a node crashes at 3am, killing 12 pods. Who fixes it?</summary><p>Kubernetes does — the control plane notices reality no longer matches the declared state and reschedules those pods onto healthy nodes; GKE auto-repair also replaces the broken node. Nobody gets paged for this class of failure.</p></details>`},
+  steps:[
+   {t:"Start the wizard: Standard mode + basics", nav:[CRUMB,"Kubernetes Engine","Clusters","Create"],
+    do:["If asked Autopilot vs Standard: choose <b>Standard</b> (link top-right of the dialog if Autopilot is preselected).","Name: <code>gke-prod-1</code>.","Location type: <b>Regional</b> · Region <code>asia-south1</code> · tick 3 zones (a, b, c).","Release channel: <b>Regular</b>."],
+    why:"<b>Standard</b> (not Autopilot) because Devtron installs several system components that want node-level freedom — matching how we run AKS. <b>Regional</b> = the control plane runs in 3 zones; losing a zone doesn't take down the API (like AKS with an SLA tier), and GKE charges nothing extra for it.",
+    cli:`# the whole wizard is one CLI command — shown complete in step 4`},
+   {t:"default-pool: size, machine, security", nav:["(wizard)","Node pools","default-pool"],
+    do:["Number of nodes: <code>1</code> — <b>this is per zone</b> → 3 nodes total.","Cluster autoscaler: ✅ Min <code>1</code> Max <code>4</code> (per zone).","Nodes tab: machine <code>e2-standard-4</code> · disk <code>pd-balanced</code> 100 GB.","Security tab: Service account = <b>gke-node-sa</b> ← do not leave the default.","Shielded options: Secure Boot ✅."],
+    warn:"The node count field trips everyone: on a regional cluster every number here is multiplied by 3 zones.",
+    why:"Autoscaling min/max mirrors our AKS pools — the cluster grows when pods can't schedule and shrinks at night. Picking <b>gke-node-sa</b> here is the payoff of phase 04. Secure Boot verifies node boot integrity — free hardening, no downside.",
+    cli:`# included in the full command (step 4)`},
+   {t:"Networking tab — the critical screen", nav:["(wizard)","Networking"],
+    do:["Network <code>core-vpc</code> · Node subnet <code>gke-prod-subnet</code>.","IPv4 network access: <b>Private cluster</b> ✅ · keep “Access control plane using its external IP” Enabled · Control plane range: <code>172.16.0.0/28</code>.","Pod range: existing secondary range → <b>pods</b>. Service range: → <b>services</b>.","<b>Control plane authorized networks: Enable</b> → add office IP <code>x.x.x.x/32</code>, VPN IP <code>y.y.y.y/32</code> (ask the lead).","<b>Enable Gateway API ✅</b> (needed for the load balancer phase)."],
+    warn:"If your own IP isn't in authorized networks, kubectl and even Cloud Shell will time out later. That's a feature, not a bug — ask to be added, never disable the allowlist.",
+    why:"This screen wires everything together: <b>Private cluster</b> = nodes get no public IPs (why we built NAT). The control plane keeps a public endpoint but only the allowlisted IPs may talk to it — same posture as our locked-down AKS API servers. The <code>pods</code>/<code>services</code> dropdowns consume the secondary ranges from phase 01. <code>172.16.0.0/28</code> is a tiny private block Google uses to peer the managed control plane into our VPC.",
+    cli:`# included in the full command (next step)`},
+   {t:"Security tab, then Create (full CLI here)", nav:["(wizard)","Security","→ Create"],
+    do:["Security section: <b>Enable Workload Identity ✅</b>.","Click <b>Create</b>. ~10–15 minutes. Coffee.","(After) Node pools → <b>Add node pool</b>: <code>workload-pool</code>, <code>e2-standard-8</code>, autoscale 1–6, SA <code>gke-node-sa</code>, label <code>workload-type=apps</code>."],
+    why:"<b>Workload Identity</b> lets pods authenticate to Google APIs (Secret Manager!) as IAM identities — no service-account key files hidden in the cluster. It's the single most important GKE security switch and is painful to retrofit, so it goes on at birth. The extra pool mirrors our AKS habit of separating system vs app workloads via labels/taints.",
+    cli:`gcloud container clusters create gke-prod-1 \\
+  --region=asia-south1 --node-locations=asia-south1-a,asia-south1-b,asia-south1-c \\
+  --network=core-vpc --subnetwork=gke-prod-subnet \\
+  --cluster-secondary-range-name=pods --services-secondary-range-name=services \\
+  --enable-ip-alias --enable-private-nodes --master-ipv4-cidr=172.16.0.0/28 \\
+  --enable-master-authorized-networks \\
+  --master-authorized-networks=OFFICE_IP/32,VPN_IP/32 \\
+  --workload-pool=myco-gke-prod.svc.id.goog \\
+  --service-account=gke-node-sa@myco-gke-prod.iam.gserviceaccount.com \\
+  --gateway-api=standard --release-channel=regular \\
+  --enable-shielded-nodes --shielded-secure-boot \\
+  --machine-type=e2-standard-4 --num-nodes=1 \\
+  --enable-autoscaling --min-nodes=1 --max-nodes=4 \\
+  --disk-type=pd-balanced --disk-size=100 \\
+  --enable-autorepair --enable-autoupgrade`},
+   {t:"Connect & validate (Cloud Shell)", nav:["Cluster page","Connect","Run in Cloud Shell"],
+    do:["Click <b>Connect → Run in Cloud Shell</b>, press Enter on the pre-filled command.","<code>kubectl get nodes -o wide</code> → all Ready, <b>no external IPs</b>.","<code>kubectl run pulltest --image=nginx --restart=Never</code> then watch it reach <b>Running</b>.","<code>kubectl delete pod pulltest</code>."],
+    why:"Cloud Shell is a free terminal in the browser with kubectl pre-installed — nothing to install locally. The nginx pull is the pod-level version of the phase 03 VM test: it proves DNS + Cloud NAT work <b>from inside the cluster</b>. If it sticks in <code>ImagePullBackOff</code>, the problem is NAT or authorized networks — go back, don't push forward.",
+    cli:`gcloud container clusters get-credentials gke-prod-1 --region=asia-south1
+kubectl get nodes -o wide
+kubectl run pulltest --image=nginx --restart=Never
+kubectl get pod pulltest -w
+kubectl delete pod pulltest`}
+  ]},
+
+{ id:"p6", ph:"06", title:"Azure ACR via registry proxy", goal:"Keep pulling images from our existing Azure Container Registry — through a GCP-side proxy that caches images and removes the need for pull-secrets in every namespace.",
+  chips:["~20 min","Needs ACR credential from lead"],
+  learn:{title:"Container images & registries in 3 minutes", body:`
+<p>A <b>container image</b> is a frozen, ready-to-run snapshot of an app — code, runtime, libraries, all baked in by the CI build. Images are stored in a <b>registry</b> (a specialized file server) and identified by a path and a <b>tag</b>: <code>yourregistry.azurecr.io/team/app:v1.4</code>. When a cluster needs to run the app, the node <b>pulls</b> (downloads) the image from the registry.</p>
+<p>Our builds live in <b>Azure Container Registry (ACR)</b>, and we're keeping them there for now. But ACR requires a login, and Azure charges for data leaving its cloud. So instead of teaching every cluster the Azure password, we set up a <b>pull-through cache</b> on the GCP side:</p>
+<div class="flow">node ──► Artifact Registry proxy ──► (first time only) Azure ACR
+              │
+              └── every later pull served from the GCP-side cache
+                  faster · cheaper · no Azure password inside the cluster</div>
+<dl class="terms">
+<dt>Tag</dt><dd>The version label after the colon (<code>:v1.4</code>, <code>:latest</code>).</dd>
+<dt>Pull</dt><dd>Downloading an image. <code>ImagePullBackOff</code> = “I keep failing to download” — the most common pod error; usually network (NAT) or auth.</dd>
+<dt>Artifact Registry</dt><dd>GCP's registry product. In <i>remote</i> mode it acts as a caching proxy in front of another registry — here, our ACR.</dd>
+<dt>Pull secret</dt><dd>A registry password stored in the cluster. The proxy approach means we need <b>zero</b> of these.</dd>
+</dl>
+<details><summary>Quick check: the same image is pulled by 30 pods across 10 nodes. How many times does Azure get hit?</summary><p>Roughly once — the first pull fills the GCP-side cache and everyone after is served locally. That's the egress-cost and speed win of the proxy.</p></details>`},
+  steps:[
+   {t:"Store the ACR password in Secret Manager", nav:[CRUMB,"Security","Secret Manager","Create secret"],
+    do:["Name: <code>acr-pull-credential</code> · Value: paste the ACR token/SP <b>password</b> (from the lead, Runbook 03 §4) → <b>Create</b>.","On the secret's page → Permissions → <b>Grant access</b>.","Principal: <code>service-PROJECT_NUMBER@gcp-sa-artifactregistry.iam.gserviceaccount.com</code> (project number: ☰ → Cloud overview → Dashboard).","Role: <b>Secret Manager Secret Accessor</b> → Save."],
+    why:"The proxy service needs to log into Azure on our behalf, and its password has to live <b>somewhere safe</b> — Secret Manager gives it encryption, versioning and an audit log. The odd-looking principal is Google's own Artifact Registry robot; we're granting it read access to exactly this one secret, nothing else.",
+    cli:`echo -n 'ACR_PASSWORD' | gcloud secrets create acr-pull-credential --data-file=-
+PN=$(gcloud projects describe myco-gke-prod --format='value(projectNumber)')
+gcloud secrets add-iam-policy-binding acr-pull-credential \\
+  --member="serviceAccount:service-\${PN}@gcp-sa-artifactregistry.iam.gserviceaccount.com" \\
+  --role="roles/secretmanager.secretAccessor"`},
+   {t:"Create the remote (proxy) repository", nav:[CRUMB,"Artifact Registry","Repositories","Create repository"],
+    do:["Name: <code>acr-remote</code> · Format: <b>Docker</b> · Mode: <b>Remote</b>.","Source: <b>Custom</b> → URL <code>https://yourregistry.azurecr.io</code>.","Auth: username = ACR token name / SP appId · password = select secret <code>acr-pull-credential</code> (latest).","Region <code>asia-south1</code> → <b>Create</b>."],
+    why:"A <b>remote repository</b> is a pull-through cache: first pull fetches from Azure, every later pull is served from GCP. Wins: faster pod starts, less Azure egress cost, short ACR outages absorbed — and because nodes authenticate to Artifact Registry natively (the <code>gke-node-sa</code> role from phase 04), <b>no imagePullSecrets anywhere</b>. Migrating images to GCP later becomes just a path change.",
+    cli:`gcloud artifacts repositories create acr-remote \\
+  --repository-format=docker --location=asia-south1 \\
+  --mode=remote-repository \\
+  --remote-docker-repo="https://yourregistry.azurecr.io" \\
+  --remote-username="TOKEN_NAME_OR_SP_APPID" \\
+  --remote-password-secret-version="projects/myco-gke-prod/secrets/acr-pull-credential/versions/latest"`},
+   {t:"Test an ACR pull through the proxy (Cloud Shell)", nav:["Cloud Shell"],
+    do:["Pick any image that exists in our ACR.","Run the pod using the <b>new</b> path: <code>asia-south1-docker.pkg.dev/PROJECT_ID/acr-remote/&lt;repo&gt;/&lt;image&gt;:&lt;tag&gt;</code>.","Reaches <b>Running</b> → ✅ delete it. From now on, all deployments use this path style."],
+    why:"This one pod proves the full chain: node → Artifact Registry (native auth) → Azure login (secret) → image cached in GCP. If it fails, check the Artifact Registry page for the repo's error status — a wrong username or expired ACR token shows up there.",
+    cli:`kubectl run acrtest --restart=Never \\
+  --image=asia-south1-docker.pkg.dev/myco-gke-prod/acr-remote/team/app:tag
+kubectl get pod acrtest -w
+kubectl delete pod acrtest`}
+  ]},
+
+{ id:"p7", ph:"07", title:"Devtron install", goal:"Install our deployment orchestrator on the new cluster. This is a Helm install — Cloud Shell only, there's no console form for it. Interns run the commands; the lead does the in-Devtron pipeline config.",
+  chips:["~30 min","Cloud Shell only"],
+  learn:{title:"CI/CD, Helm & what Devtron does — in 3 minutes", body:`
+<p>Getting code from a developer's laptop to production has two halves. <b>CI</b> (continuous integration): every code change is automatically built and tested, producing a container image. <b>CD</b> (continuous delivery): that image is automatically rolled out to the cluster, safely, with the ability to roll back. Together: the <b>pipeline</b>.</p>
+<p><b>Devtron</b> is our pipeline tool — a dashboard on top of Kubernetes where pipelines, deployments, environments and rollbacks are managed by the whole team without everyone needing deep kubectl skills. It's what we used on Azure, and because Kubernetes is Kubernetes, it runs on GKE unchanged.</p>
+<p><b>Helm</b> is the app-store installer for Kubernetes: complex software like Devtron consists of dozens of Kubernetes resources, and Helm bundles them into one installable <b>chart</b>. One <code>helm install</code> = the whole stack; one <code>helm uninstall</code> = cleanly gone.</p>
+<dl class="terms">
+<dt>Pipeline</dt><dd>The automated path: code change → build → test → image → deploy.</dd>
+<dt>Chart / release</dt><dd>A Helm package, and one installed instance of it.</dd>
+<dt>Namespace</dt><dd>A folder inside a cluster that isolates groups of resources — Devtron lives in its own, <code>devtroncd</code>.</dd>
+<dt>Operator</dt><dd>Software that manages other software inside the cluster. The Devtron operator installs and heals Devtron's own components.</dd>
+</dl>
+<details><summary>Quick check: why is this phase Cloud Shell only, with no console steps?</summary><p>Devtron isn't a Google product — it's third-party software installed <i>inside</i> our cluster via Helm. The GCP console only manages Google's own resources; anything living inside the cluster is managed with kubectl/helm.</p></details>`},
+  steps:[
+   {t:"Helm install + get the admin password", nav:["Cloud Shell"],
+    do:["Run the install command (right →).","Poll the installer status until it prints <b>Synced</b> (several minutes).","Print the admin password and hand it to the lead.","Lead then configures: Global Configurations → Container Registry → add the <code>pkg.dev/acr-remote</code> path, plus git accounts / SSO / environments mirroring the AKS Devtron."],
+    warn:"Devtron's dashboard service defaults to a public LoadBalancer. We instead expose it through the shared HTTPS gateway in phase 08 (or at minimum restrict source ranges) — keep the internal-first posture.",
+    why:"Devtron runs on GKE exactly as it did on AKS — Kubernetes is the abstraction, which is the whole reason this migration is tractable. The operator pattern means one Helm release installs and then manages all of Devtron's components (CI, CD/argo, dashboards). Give it headroom: the stack wants roughly 4 vCPU / 8–16 GB.",
+    cli:`helm repo add devtron https://helm.devtron.ai && helm repo update
+helm install devtron devtron/devtron-operator \\
+  --create-namespace --namespace devtroncd \\
+  --set installer.modules={cicd} --set argo-cd.enabled=true
+
+<span class="cm"># wait for "Synced":</span>
+kubectl -n devtroncd get installers installer-devtron \\
+  -o jsonpath='{.status.sync.status}'; echo
+
+<span class="cm"># admin password:</span>
+kubectl -n devtroncd get secret devtron-secret \\
+  -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d; echo`}
+  ]},
+
+{ id:"p8", ph:"08", title:"HTTPS load balancer + SSL", goal:"Replace the Azure Application Gateway: one shared Google load balancer that terminates SSL, with per-app routing rules written as small YAML files instead of portal rules. Read step 08.1 first — GCP has no product page called “Gateway”, and knowing where things live saves an hour of hunting.",
+  chips:["~45 min","UI + Cloud Shell mix","Cert stays 'provisioning' pre-DNS"],
+  learn:{title:"How HTTPS reaches your app — in 3 minutes", body:`
+<p>What actually happens when a user opens <code>https://pilot.yourdomain.com</code>? Four things, in order:</p>
+<div class="flow">1. DNS      the domain name is looked up → returns our gateway IP
+2. TLS      browser and load balancer establish encryption,
+            using our CERTIFICATE to prove we are really us
+3. ROUTING  the load balancer matches host + path rules
+            (“pilot.yourdomain.com/” → pilot app)
+4. BACKEND  the request lands on a healthy pod</div>
+<p>A <b>load balancer</b> is the front door for <i>incoming</i> traffic (remember: NAT was only for outgoing). It spreads requests across many pods and skips unhealthy ones — that's the “balancing”. Ours is Google's <b>global</b> LB: users connect to Google's nearest edge location worldwide and ride Google's private network to our region.</p>
+<p><b>TLS termination</b> (“dropping SSL”) means encryption is handled at the load balancer, exactly like our Azure Application Gateway did. A <b>certificate</b> does two jobs: proves the site's identity, and enables the encryption. Certs used to be bought and manually renewed; Google-managed certs are issued and renewed automatically — but only once DNS proves we control the domain, which is why a cert shows PROVISIONING until DNS points at our IP.</p>
+<dl class="terms">
+<dt>DNS</dt><dd>The internet's phone book: name → IP. Changing a DNS record is how we'll do the final Azure→GCP cutover.</dd>
+<dt>Gateway (K8s)</dt><dd>A YAML resource meaning “build and manage that load balancer for me” — see step 08.1.</dd>
+<dt>HTTPRoute</dt><dd>One routing rule as ~15 lines of YAML: this hostname/path → that app.</dd>
+<dt>Health check</dt><dd>The LB's heartbeat probe deciding which pods receive traffic (allowlisted back in phase 03).</dd>
+</dl>
+<details><summary>Quick check: NAT and the load balancer both connect the cluster to the internet. What's the difference?</summary><p>Direction. NAT = outbound only (cluster reaching out, e.g. image pulls). Load balancer = inbound only (users reaching our apps). Neither does the other's job, and that separation is deliberate security design.</p></details>`},
+  steps:[
+   {t:"Orientation: where is my Application Gateway?", nav:[CRUMB,"Network services","Load balancing"],
+    do:["GCP's App Gateway equivalent is <b>Cloud Load Balancing</b> (☰ → Network services → Load balancing) — that's where listeners, pools and rules live, under different names:","Listener (IP, port, cert) → <b>Frontend configuration</b>","Backend pool → <b>Backend service</b>","Routing rules (host/path → pool) → <b>Routing rules / URL map</b>","Health probes → <b>Health checks</b> · WAF → <b>Cloud Armor</b>","But we will NOT click through that wizard. We apply a <code>Gateway</code> YAML (step 08.4), and GKE <b>builds the load balancer for us</b> — frontends, backends, rules, health checks, all auto-created and auto-synced as pods come and go.","View what got built in two places: <b>Kubernetes Engine → Networking → Gateways, Services &amp; Ingress</b> (the K8s view) and <b>Network services → Load balancing</b> (the familiar listener/pool/rule view — treat it as read-only, Kubernetes owns it)."],
+    warn:"Never edit the auto-created load balancer directly in the console — Kubernetes will overwrite manual changes on the next sync. All changes go through the YAML.",
+    why:"On Azure we configured App Gateway by hand and pointed it at the cluster — two systems to keep in sync. Here the cluster <b>declares</b> its own load balancer: adding an app is one 15-line <code>HTTPRoute</code> file in Git instead of listener/pool/rule clicking, pod IPs are tracked automatically, and config can't drift from what's deployed. The console LB page becomes a <b>dashboard for verification</b>, not a place you configure. After step 08.4, open it and watch the familiar structure appear — best way to connect the Azure mental model to GCP.",
+    cli:`<span class="cm"># the Kubernetes view of the load balancer:</span>
+kubectl get gateway,httproute -A
+kubectl -n infra describe gateway external-gateway
+<span class="cm"># the infra view (what GKE auto-created):</span>
+gcloud compute forwarding-rules list    <span class="cm"># ≈ listeners/frontends</span>
+gcloud compute backend-services list    <span class="cm"># ≈ backend pools</span>
+gcloud compute url-maps list            <span class="cm"># ≈ routing rules</span>`},
+   {t:"Reserve the global front-door IP", nav:[CRUMB,"VPC network","IP addresses","Reserve external static IP"],
+    do:["Name <code>gke-gateway-ip</code> · Type: <b>Global</b> → Reserve.","📝 Record the IP — all DNS records will eventually point here."],
+    why:"This single IP is the new “App Gateway frontend IP”. <b>Global</b> type (not regional) because we're building Google's global HTTPS load balancer — clients hit Google's nearest edge and ride Google's backbone to our region. Reserving it makes it permanent across any rebuilds.",
+    cli:`gcloud compute addresses create gke-gateway-ip --global
+gcloud compute addresses describe gke-gateway-ip --global --format='value(address)'`},
+   {t:"Google-managed certificate + cert map", nav:[CRUMB,"Security","Certificate Manager"],
+    do:["Certificates → <b>Create certificate</b>: name <code>pilot-cert</code> · Scope Global · <b>Google-managed</b> · domain <code>pilot.yourdomain.com</code>.","Certificate maps → <b>Create certificate map</b>: <code>gke-cert-map</code>.","Open the map → <b>Create entry</b>: <code>pilot-entry</code>, hostname <code>pilot.yourdomain.com</code>, cert <code>pilot-cert</code>."],
+    warn:"The cert shows <b>PROVISIONING</b> until the domain's public DNS actually points at the gateway IP. Pre-cutover that's expected — use temp hostnames like <code>pilot-gcp.yourdomain.com</code> for testing.",
+    why:"On App Gateway we uploaded and renewed certs by hand. <b>Google-managed certificates</b> are issued and auto-renewed for free — the “drop SSL here” job moves to the load balancer with zero renewal toil. The <b>map</b> lets one gateway serve many hostnames, each with its own cert entry — same as multi-listener App Gateway.",
+    cli:`gcloud certificate-manager certificates create pilot-cert \\
+  --domains="pilot.yourdomain.com"
+gcloud certificate-manager maps create gke-cert-map
+gcloud certificate-manager maps entries create pilot-entry \\
+  --map=gke-cert-map --certificate=pilot-cert \\
+  --hostname="pilot.yourdomain.com"`},
+   {t:"Deploy the Gateway (Cloud Shell)", nav:["Cloud Shell","kubectl apply"],
+    do:["Copy <code>gateway.yaml</code> from Runbook 03 §7.3 into Cloud Shell (<code>nano gateway.yaml</code>, paste, save).","<code>kubectl create ns infra</code> then <code>kubectl apply -f gateway.yaml</code>.","Watch until <b>Programmed: True</b> (~3–5 min) — you can literally watch the LB appear under ☰ → Network services → Load balancing."],
+    why:"The <b>Gateway</b> resource is a Kubernetes object that tells Google “build me an HTTPS load balancer with this IP and this cert map”. One shared gateway = one App Gateway, and its <code>allowedRoutes: All</code> means each app team attaches its own routes from its own namespace — no central bottleneck, everything reviewable in Git.",
+    cli:`kubectl create ns infra
+kubectl apply -f gateway.yaml
+kubectl -n infra describe gateway external-gateway   <span class="cm"># wait: Programmed=True</span>`},
+   {t:"Add the pilot HTTPRoute + test", nav:["Cloud Shell","kubectl apply"],
+    do:["Copy <code>pilot-route.yaml</code> from Runbook 03 §7.4, apply it.","Test without touching DNS: <code>curl -vk --resolve pilot.yourdomain.com:443:&lt;GATEWAY_IP&gt; https://pilot.yourdomain.com/</code>.","App answers over HTTPS → the App Gateway replacement is live. New app later = one more small HTTPRoute file."],
+    why:"An <b>HTTPRoute</b> = one App Gateway routing rule (host + path → backend), but as 15 lines of YAML in Git instead of portal clicks. The load balancer routes straight to pod IPs (container-native), so we don't need a second nginx-ingress hop inside the cluster. The <code>--resolve</code> trick fakes DNS locally — we validate everything before any real DNS cutover.",
+    cli:`kubectl apply -f pilot-route.yaml
+curl -vk --resolve pilot.yourdomain.com:443:GATEWAY_IP \\
+  https://pilot.yourdomain.com/`}
+  ]},
+
+{ id:"p9", ph:"09", title:"Application secrets", goal:"Secret Manager becomes the source of truth for app secrets; a small in-cluster operator (ESO) syncs them into normal Kubernetes secrets that Devtron consumes as usual.",
+  chips:["Day-to-day: UI only","One-time ESO setup: lead"],
+  learn:{title:"Secrets management in 3 minutes", body:`
+<p>A <b>secret</b> is any value that grants access: database passwords, API keys, tokens. The cardinal sin is putting them in code or config files — anyone who can read the repo owns production, and Git remembers forever. Even a password once committed and later deleted must be considered leaked and rotated.</p>
+<p>So secrets live in a dedicated vault — here, <b>Secret Manager</b> — which gives three things plain files never can: <b>encryption</b> at rest, an <b>audit log</b> (who read what, when), and <b>versions</b> (rotate to v2; if something breaks, roll back to v1 instantly).</p>
+<p>But apps run in the cluster and read Kubernetes secrets, not Secret Manager. The bridge is the <b>External Secrets Operator (ESO)</b> — a small courier running in the cluster that checks Secret Manager on an interval and keeps matching Kubernetes secrets in sync:</p>
+<div class="flow">Secret Manager (truth, versioned, audited)
+      │  read via Workload Identity — no password files
+      ▼
+ESO courier (in-cluster, syncs every hour)
+      ▼
+Kubernetes secret ──► mounted by the app as usual (Devtron unchanged)</div>
+<dl class="terms">
+<dt>Rotation</dt><dd>Replacing a secret's value on schedule or after suspected exposure. With versions + ESO, it's: add a new version, wait for sync. No redeploy.</dd>
+<dt>Kubernetes secret</dt><dd>The in-cluster object apps actually consume — here it becomes a synced <i>copy</i>, never the source of truth.</dd>
+<dt>ExternalSecret</dt><dd>A small YAML telling ESO “keep cluster secret X in sync with Secret Manager entry Y”.</dd>
+</dl>
+<details><summary>Quick check: a DB password needs changing. What are the intern's steps?</summary><p>Open the secret in Secret Manager → <b>New version</b> → paste the new value. Done — ESO syncs it to the cluster within the hour (and the old version stays available for rollback). No cluster access, no redeploy, no code change.</p></details>`},
+  steps:[
+   {t:"Create / rotate a secret (the everyday task)", nav:[CRUMB,"Security","Secret Manager","Create secret"],
+    do:["Create: name e.g. <code>pilot-db-url</code>, paste the value → <b>Create</b>.","Rotate: open the secret → <b>New version</b> → paste the new value. Old versions remain for rollback.","ESO picks up “latest” automatically within its refresh interval (1 h default) — no redeploy needed."],
+    why:"Compared to secrets living only inside the cluster, Secret Manager adds <b>versioning</b> (instant rollback), <b>audit logs</b> (who read what, when) and <b>IAM</b> (interns can add versions without cluster access). This screen is the only one you need day-to-day.",
+    cli:`echo -n 'postgres://user:pass@host:5432/db' | \\
+  gcloud secrets create pilot-db-url --data-file=-
+<span class="cm"># rotate:</span>
+echo -n 'NEW_VALUE' | gcloud secrets versions add pilot-db-url --data-file=-`},
+   {t:"How it reaches the apps (context — lead runs this once)", nav:["Cloud Shell","Runbook 03 §8"],
+    do:["Lead installs <b>External Secrets Operator</b> once per cluster and binds it to a Google identity via Workload Identity (no key files).","Per app secret, one small <code>ExternalSecret</code> YAML maps the Secret Manager entry → a plain Kubernetes secret (template in Runbook 03 §8.3 — two names to change).","Check sync anytime: <code>kubectl -n pilot get externalsecret</code> → <b>SecretSynced</b>."],
+    why:"The chain: <b>Secret Manager</b> (truth) → <b>ESO</b> (courier, authenticated by Workload Identity — the switch we enabled at cluster birth) → <b>K8s secret</b> (what Devtron mounts). Devtron never knows Secret Manager exists; nothing in our pipelines changes. That decoupling is the elegance of the pattern.",
+    cli:`helm repo add external-secrets https://charts.external-secrets.io
+helm install external-secrets external-secrets/external-secrets \\
+  -n external-secrets --create-namespace
+<span class="cm"># + Workload Identity binding, ClusterSecretStore, ExternalSecret:</span>
+<span class="cm"># full commands & YAML in Runbook 03 §8</span>
+kubectl -n pilot get externalsecret pilot-db   <span class="cm"># STATUS: SecretSynced</span>`}
+  ]}
+];
+
+/* ============ LEARNING TOOLS DATA ============ */
+const EXTRAS = [
+  {id:"map", icon:"🗺", title:"Architecture map"},
+  {id:"drills", icon:"🧪", title:"Debug drills"},
+  {id:"ref", icon:"📖", title:"Field reference"}
+];
+
+const MAPINFO = {
+  user:{t:"User / client", ph:8, d:"Anyone opening our app in a browser. Their request starts the whole journey: DNS → load balancer → cluster → pod. At migration cutover, the only thing that changes for users is which IP address the DNS name returns — they never notice."},
+  dns:{t:"DNS lookup", ph:8, d:"The internet's phone book: turns <code>pilot.yourdomain.com</code> into our gateway IP. Changing this one record is the cutover switch from Azure to GCP — which is why we test everything on temp hostnames first."},
+  lb:{t:"Global HTTPS Load Balancer", ph:8, d:"Our Azure Application Gateway replacement. Terminates TLS (the 🔒), holds the certificates, and spreads incoming traffic across healthy pods. Built automatically by GKE from the Gateway YAML — never edited by hand in the console."},
+  routes:{t:"Gateway + HTTPRoutes", ph:8, d:"The routing rules: each HTTPRoute is ~15 lines of YAML saying “this hostname/path → that app”. The equivalent of App Gateway listener rules, but living in Git where they can be reviewed and rolled back."},
+  vpc:{t:"VPC · core-vpc", ph:1, d:"Our private network in Google's cloud — the equivalent of the Azure VNet. Everything inside can talk privately; nothing outside gets in without explicit permission. Holds the subnet with its pod/service secondary ranges."},
+  cluster:{t:"GKE cluster · gke-prod-1", ph:5, d:"The Kubernetes cluster: Google manages the control plane (the brain); we manage the nodes and workloads. Regional = spread across 3 zones so losing a data center doesn't take us down. Private = nodes have no public IPs."},
+  nodes:{t:"Nodes → Pods", ph:5, d:"Nodes are the VMs; pods are the running app copies scheduled onto them. Kubernetes continuously reconciles desired state: a pod dies, a replacement appears. The autoscaler adds/removes nodes as demand changes."},
+  devtron:{t:"Devtron (CI/CD)", ph:7, d:"Our deployment orchestrator — same tool we ran on AKS, installed via Helm. Builds images, runs pipelines, deploys apps, offers rollbacks through a dashboard so the whole team can ship without deep kubectl skills."},
+  eso:{t:"External Secrets Operator", ph:9, d:"The secret courier: checks Secret Manager on an interval and keeps matching Kubernetes secrets in sync. Authenticates via Workload Identity — no password files anywhere in the cluster."},
+  sm:{t:"Secret Manager", ph:9, d:"The vault and single source of truth for passwords, API keys and tokens: encrypted, versioned (instant rollback), audit-logged (who read what, when). Day-to-day secret rotation happens here, in the UI."},
+  nat:{t:"Cloud NAT", ph:2, d:"The one-way door OUT. Private nodes/pods reach the internet (image pulls, GitHub, external APIs) through the reserved NAT IPs, and replies find their way back — but nobody can initiate a connection inward. Without it, the first image pull fails."},
+  proxy:{t:"Artifact Registry proxy", ph:6, d:"A pull-through cache in front of Azure ACR. First pull fetches from Azure; every later pull is served from GCP — faster, cheaper, and no ACR password inside the cluster (nodes use native IAM auth)."},
+  acr:{t:"Azure ACR", ph:6, d:"Where our container images still live — deliberately kept on Azure for now so CI doesn't change mid-migration. Reached through the proxy; migrating images to GCP later becomes just a path change."},
+  sa:{t:"IAM · gke-node-sa", ph:4, d:"The least-privilege machine identity every node runs as: write logs/metrics, read images — nothing else. If a node is ever compromised, the blast radius is those five roles, not the whole project."},
+  internet:{t:"Internet (egress)", ph:2, d:"Everything outbound that isn't a Google service — GitHub, apt mirrors, external APIs, Azure ACR — flows through Cloud NAT and appears to the world as our two reserved NAT IPs, which external parties can allowlist."}
+};
+
+const DRILLS = [
+ {t:"The classic first failure", sym:`$ kubectl get pods
+NAME                     READY   STATUS             RESTARTS
+myapp-7d4f8-x2k9p        0/1     ImagePullBackOff   0`,
+  q:"Fresh cluster, first deployment. What's your first move?",
+  o:[
+   {t:"Delete the pod so Kubernetes recreates it", c:false, f:"Recreating repeats the exact same failing pull — “BackOff” already means Kubernetes is retrying on a timer. Fix the cause, not the symptom."},
+   {t:"Run kubectl describe pod and read the Events section", c:true, f:"Events show the precise pull error: wrong image path, auth failure, or network. On our setup the classic causes are a typo in the pkg.dev path or broken NAT. Evidence before action — always."},
+   {t:"Recreate the cluster", c:false, f:"Nuking infrastructure is never step one. Climb the debugging ladder first: get → describe → logs. 95% of pod problems are diagnosed by those three."}
+  ],
+  tip:`<b>$</b> kubectl describe pod myapp-7d4f8-x2k9p   <b>← read "Events" at the bottom</b>
+then verify the image path starts with: asia-south1-docker.pkg.dev/PROJECT/acr-remote/`},
+ {t:"kubectl works at the office, not at home", sym:`$ kubectl get nodes
+Unable to connect to the server: dial tcp ...: i/o timeout
+(the same command works fine from the office)`,
+  q:"What's going on?",
+  o:[
+   {t:"The cluster is down — escalate immediately", c:false, f:"It works from the office, so the cluster is healthy. Different result from a different network = network-based access control, not an outage."},
+   {t:"Your home IP isn't in the control plane's authorized networks", c:true, f:"Exactly. The API server only answers allowlisted IPs (phase 05). Ask the lead to add your IP or connect via the VPN. This is the posture working as designed."},
+   {t:"Reinstall kubectl", c:false, f:"A timeout is a network-layer answer, not a corrupted-client symptom. If kubectl itself were broken you'd see a local error, not a hanging connection."}
+  ],
+  tip:`<b>$</b> gcloud container clusters describe gke-prod-1 --region=asia-south1 \\
+    --format='value(masterAuthorizedNetworksConfig)'   <b>← is your IP listed?</b>`},
+ {t:"The pod that never starts", sym:`$ kubectl get pod bigapp-0
+NAME       READY   STATUS    AGE
+bigapp-0   0/1     Pending   12m
+$ kubectl describe pod bigapp-0 | tail -2
+Warning  FailedScheduling  0/6 nodes are available: 6 Insufficient cpu.`,
+  q:"Pending for 12 minutes. What do you check?",
+  o:[
+   {t:"Nothing — Pending always resolves itself", c:false, f:"Pending means unschedulable right now. It only self-resolves if the autoscaler can add capacity — and it may be blocked."},
+   {t:"Whether the node pool autoscaler has hit its max-nodes limit", c:true, f:"Right. “Insufficient cpu” with no scale-up happening usually means the pool is at max, or the pod requests more CPU than any single machine even has. Raise the max, or fix the pod's resource requests."},
+   {t:"Delete and recreate the pod", c:false, f:"Same scheduler, same math, same Pending. The scheduler isn't confused — the capacity genuinely isn't there."}
+  ],
+  tip:`<b>$</b> kubectl get nodes                      <b>← how many, vs the pool's max?</b>
+<b>$</b> kubectl describe pod bigapp-0 | grep -A2 Requests   <b>← what is it asking for?</b>`},
+ {t:"The certificate that won't go green", sym:`Certificate Manager → pilot-cert
+Status: PROVISIONING        (for 2 days now)`,
+  q:"Why is it stuck?",
+  o:[
+   {t:"Google is slow — open a support ticket", c:false, f:"Managed certs normally activate within an hour — but only after a precondition you control is met. Check that first."},
+   {t:"DNS for the hostname doesn't point at the gateway IP yet", c:true, f:"Correct. Google must verify we control the domain before issuing, and it does that by checking DNS. Pre-cutover this state is expected — test meanwhile with curl --resolve, which fakes DNS locally."},
+   {t:"Re-apply the Gateway YAML", c:false, f:"Re-applying identical config changes nothing — and the certificate isn't a cluster resource anyway; it lives in Certificate Manager and waits on DNS."}
+  ],
+  tip:`<b>$</b> dig +short pilot.yourdomain.com        <b>← compare with:</b>
+<b>$</b> gcloud compute addresses describe gke-gateway-ip --global --format='value(address)'`},
+ {t:"Everything is Running, users get 502", sym:`https://pilot.yourdomain.com → 502 Bad Gateway
+Console → Load balancing → backend: 0 of 3 healthy
+$ kubectl get pods → all Running`,
+  q:"Pods are Running but the LB says unhealthy. First suspects?",
+  o:[
+   {t:"Pods are Running, so the LB must be broken — rebuild it", c:false, f:"Running ≠ passing health checks. The LB decides by probe results, and a pod can run happily while failing its probe."},
+   {t:"The health-check firewall rule, and the app's readiness probe path", c:true, f:"The two usual suspects: Google's prober ranges (130.211.0.0/22, 35.191.0.0/16 — phase 03) blocked, or the app doesn't answer 200 on the probed path. Fix the probe or the rule and backends turn healthy within a minute."},
+   {t:"Restart all the pods", c:false, f:"Might mask it briefly, but if the probe path or firewall is wrong, unhealthy comes right back. Find the cause, then act."}
+  ],
+  tip:`Console → Network services → Load balancing → click the backend → per-pod health reason
+<b>$</b> kubectl describe pod ... | grep -A3 Readiness   <b>← what path/port is probed?</b>`},
+ {t:"Pulled fine, dies anyway", sym:`$ kubectl get pod worker-5f9
+NAME         READY   STATUS             RESTARTS
+worker-5f9   0/1     CrashLoopBackOff   7`,
+  q:"How is this different from ImagePullBackOff, and what's your move?",
+  o:[
+   {t:"Same thing — the image can't download", c:false, f:"Different failure class entirely: CrashLoop means the image pulled and started fine, then the app itself exited. The problem is inside the container now."},
+   {t:"The app is crashing after start — read its previous logs", c:true, f:"Yes: kubectl logs --previous shows the output of the container that just died. Typical culprits: missing env var or secret, bad DB URL, port already in use. The logs almost always name it."},
+   {t:"Increase CPU limits", c:false, f:"That's guessing. Only touch resources if the evidence (logs, OOMKilled in describe) points there. Evidence first, then one targeted change."}
+  ],
+  tip:`<b>$</b> kubectl logs worker-5f9 --previous     <b>← the dying container's last words</b>
+<b>$</b> kubectl describe pod worker-5f9 | grep -A3 'Last State'`},
+ {t:"The secret that won't sync", sym:`$ kubectl -n pilot get externalsecret pilot-db
+NAME       STATUS              READY
+pilot-db   SecretSyncedError   False
+(describe says: permission denied on secret version)`,
+  q:"The app needs this secret. What do you do?",
+  o:[
+   {t:"Copy the value into a Kubernetes secret by hand", c:false, f:"Works for an hour, lies forever: ESO will keep fighting your manual copy and the source of truth silently diverges. Never hand-patch around a broken sync."},
+   {t:"Check ESO's identity: the IAM accessor role and Workload Identity binding", c:true, f:"“Permission denied” is an identity problem: either eso-sa lost secretAccessor on that secret, or the KSA↔GSA Workload Identity binding is off. Fix the identity and the sync heals itself on the next interval."},
+   {t:"Restart the cluster", c:false, f:"A permission error survives any number of restarts — nothing about IAM changes when pods reboot."}
+  ],
+  tip:`<b>$</b> kubectl -n pilot describe externalsecret pilot-db   <b>← full error</b>
+Console → Secret Manager → the secret → Permissions   <b>← is eso-sa listed?</b>`},
+ {t:"Random outbound timeouts at peak hours", sym:`apps report intermittent timeouts calling external APIs, ~6pm daily
+Logs Explorer → Cloud NAT logs:
+  "allocation_failed" events spiking`,
+  q:"What does allocation_failed mean and what's the fix?",
+  o:[
+   {t:"The apps need more CPU", c:false, f:"Unrelated layer — allocation_failed is a NAT message, not an app one. Adding CPU changes nothing about network ports."},
+   {t:"NAT port exhaustion — add NAT IPs or raise min-ports-per-vm", c:true, f:"Each NAT IP offers ~64k ports shared across all VMs; connection-heavy peaks can drain them. Add a third NAT IP or raise the per-VM port minimum — this is exactly why we enabled error-only NAT logging in phase 02."},
+   {t:"Disable Cloud NAT to remove the bottleneck", c:false, f:"That removes ALL egress — every image pull and API call dies instantly. NAT isn't the problem; its port pool size is."}
+  ],
+  tip:`Logs Explorer → resource: Cloud NAT gateway → filter "allocation_failed"
+Console → Network services → Cloud NAT → edit → min ports per VM / add nat-ip-3`}
+];
+
+const GLOSSARY = [
+ ["Project","GCP's box for resources: permission boundary + billing boundary. ≈ Azure subscription + resource group."],
+ ["Resource","Anything you create in the cloud: a network, VM, cluster, secret."],
+ ["IAM","Identity & Access Management — the permission system binding roles to identities."],
+ ["Role","A named bundle of permissions, e.g. Artifact Registry Reader."],
+ ["Service account","An identity for a machine or program (not a person)."],
+ ["Least privilege","Grant only what the job requires. The #1 cloud security habit."],
+ ["VPC","Virtual Private Cloud — our private network in GCP. ≈ Azure VNet."],
+ ["Subnet","A regional slice of the VPC machines plug into."],
+ ["CIDR","Address-block notation like 10.10.0.0/22. Smaller slash number = bigger block."],
+ ["Secondary range","Extra address blocks on a subnet, reserved for pods and services."],
+ ["NAT","One-way door letting private machines reach OUT to the internet. Blocks inbound."],
+ ["Egress / Ingress","Traffic going out / coming in. NAT handles egress; the load balancer handles ingress."],
+ ["Firewall rule","Allow/deny rule for traffic. GCP ingress is deny-by-default."],
+ ["Port","A numbered door on a machine: 22 = SSH, 443 = HTTPS."],
+ ["IAP","Identity-Aware Proxy — SSH to machines via your Google identity, nothing public."],
+ ["Container","A packaged app + everything it needs, running identically anywhere."],
+ ["Image","The frozen snapshot a container starts from, e.g. app:v1.4."],
+ ["Tag","The version label after the colon in an image path."],
+ ["Registry","The server images are stored in and pulled from (ACR, Artifact Registry)."],
+ ["Pull","Downloading an image. ImagePullBackOff = the download keeps failing."],
+ ["Kubernetes (K8s)","The system that runs containers across many machines automatically."],
+ ["Pod","Smallest Kubernetes unit — one running copy of an app, with its own IP."],
+ ["Node","A VM that runs pods."],
+ ["Node pool","A group of identical nodes that scales together."],
+ ["Control plane","The cluster's brain — managed and patched by Google on GKE."],
+ ["kubectl","The command-line remote control for a cluster."],
+ ["Namespace","A folder inside a cluster isolating groups of resources."],
+ ["Declarative","You state the desired end state; Kubernetes makes reality match, continuously."],
+ ["Autoscaling","Nodes are added when pods don't fit, removed when idle."],
+ ["Workload Identity","Pods prove who they are to Google APIs via IAM — no key files."],
+ ["Helm / chart","Package manager for Kubernetes / one installable bundle of an app's resources."],
+ ["CI/CD","Automated build-and-test (CI) plus automated safe rollout (CD)."],
+ ["Pipeline","The automated path: code change → build → test → image → deploy."],
+ ["Devtron","Our CI/CD dashboard tool, running inside the cluster."],
+ ["Load balancer","The front door for inbound traffic; spreads requests across healthy pods."],
+ ["TLS termination","Encryption handled at the load balancer (“dropping SSL”)."],
+ ["Certificate","Proves a site's identity and enables HTTPS encryption."],
+ ["DNS","Name → IP lookup. Changing a record is how we cut over from Azure."],
+ ["Gateway (K8s)","YAML resource meaning “build and manage that load balancer for me”."],
+ ["HTTPRoute","One routing rule as ~15 lines of YAML: hostname/path → app."],
+ ["Health check","The LB's heartbeat probe deciding which pods get traffic."],
+ ["Secret Manager","GCP's vault: encrypted, versioned, audit-logged secrets."],
+ ["ESO","External Secrets Operator — syncs Secret Manager entries into cluster secrets."],
+ ["Rotation","Replacing a secret's value; with versions + ESO it's paste-and-wait."],
+ ["Cloud Shell","Free terminal in the browser with gcloud/kubectl/helm pre-installed."],
+ ["YAML","The indentation-based text format all Kubernetes config is written in."]
+];
+
+/* ============ APP ============ */
+const state = { view:'phase', current:0, done:{}, drills:{} };   // in-memory only (resets on refresh)
+
+const nav = document.getElementById('nav');
+const main = document.getElementById('main');
+const pbar = document.getElementById('pbar');
+
+function totalSteps(){ return PHASES.reduce((a,p)=>a+p.steps.length,0); }
+function doneCount(){ return Object.values(state.done).filter(Boolean).length; }
+
+function renderNav(){
+  nav.innerHTML='';
+  PHASES.forEach((p,i)=>{
+    const d = p.steps.filter((_,s)=>state.done[p.id+s]).length;
+    const b = document.createElement('button');
+    b.className='navitem'+(state.view==='phase'&&i===state.current?' active':'');
+    b.innerHTML = `<span class="ph">${p.ph}</span><span>${p.title}</span><span class="dots ${d===p.steps.length?'done':''}">${d}/${p.steps.length}</span>`;
+    b.onclick=()=>{ state.view='phase'; state.current=i; render(); document.getElementById('side').classList.remove('open'); window.scrollTo({top:0}); };
+    nav.appendChild(b);
+  });
+  const sec=document.createElement('div'); sec.className='navsec'; sec.textContent='Learn & practice'; nav.appendChild(sec);
+  EXTRAS.forEach(e=>{
+    const b=document.createElement('button');
+    b.className='navitem'+(state.view===e.id?' active':'');
+    const solved=Object.keys(state.drills).length;
+    b.innerHTML=`<span class="ph">${e.icon}</span><span>${e.title}</span>`+
+      (e.id==='drills'?`<span class="dots ${solved===DRILLS.length?'done':''}">${solved}/${DRILLS.length}</span>`:'');
+    b.onclick=()=>{ state.view=e.id; render(); document.getElementById('side').classList.remove('open'); window.scrollTo({top:0}); };
+    nav.appendChild(b);
+  });
+  pbar.style.width = (doneCount()/totalSteps()*100)+'%';
+}
+
+function crumbHTML(navArr){
+  return `<div class="crumbs" aria-label="Console navigation path">`+
+    navArr.map((c,i)=>`<span class="c">${c}</span>${i<navArr.length-1?'<span class="sep">→</span>':''}`).join('')+`</div>`;
+}
+
+function renderPhase(){
+  const p = PHASES[state.current];
+  let h = `<div class="phase-eyebrow">Phase ${p.ph} · ${state.current+1} of ${PHASES.length}</div>
+    <h2 class="phase-title">${p.title}</h2>
+    <p class="phase-goal">${p.goal}</p>
+    <div class="phase-meta">${p.chips.map(c=>`<span class="chip${c.includes('⚠')?' alert':''}">${c}</span>`).join('')}</div>`;
+
+  if(p.learn){
+    h += `<div class="learn">
+      <button class="dbtn lbtn" aria-expanded="false" data-t="learn-${p.id}"><span class="tw">▶</span> 📚 ${p.learn.title}</button>
+      <div class="panel lpanel" id="learn-${p.id}">${p.learn.body}</div>
+    </div>`;
+  }
+
+  p.steps.forEach((s,si)=>{
+    const key=p.id+si, done=!!state.done[key];
+    h += `<article class="step ${done?'done':''}" id="${key}">
+      <div class="step-head">
+        <span class="step-num">${p.ph}.${si+1}</span>
+        <h3 class="step-title">${s.t}</h3>
+        <button class="donebtn" data-k="${key}">${done?'✓ Done':'Mark done'}</button>
+      </div>
+      <div class="step-body">
+        ${crumbHTML(s.nav)}
+        <ol class="do">${s.do.map(x=>`<li>${x}</li>`).join('')}</ol>
+        ${s.warn?`<div class="warn"><span>⚠️</span><span><b>Watch out:</b> ${s.warn}</span></div>`:''}
+        <div class="drawers">
+          <button class="dbtn why" aria-expanded="false" data-t="why-${key}"><span class="tw">▶</span> Why this step</button>
+          <button class="dbtn cli" aria-expanded="false" data-t="cli-${key}"><span class="tw">▶</span> CLI equivalent</button>
+        </div>
+        <div class="panel whyp" id="why-${key}">${s.why}</div>
+        <div class="panel clip" id="cli-${key}">
+          <div class="tbar"><span class="lamp"></span><span class="lamp"></span><span class="lamp"></span>
+            <span class="tlabel">cloud shell / gcloud</span>
+            <button class="copy" data-c="cli-${key}">copy</button></div>
+          <pre><span class="p">$</span> ${s.cli}</pre>
+        </div>
+      </div>
+    </article>`;
+  });
+
+  h += `<div class="pnav">
+    <button id="prev" ${state.current===0?'disabled':''}>← ${state.current>0?PHASES[state.current-1].title:'Start'}</button>
+    <button id="next" ${state.current===PHASES.length-1?'disabled':''}>${state.current<PHASES.length-1?PHASES[state.current+1].title:'End'} →</button>
+  </div>
+  <p class="note">Values like <code>asia-south1</code>, IP ranges and domain names come from the team's IP plan (Runbook 02 §1). Progress ticks live in this browser session only. Full CLI reference: Runbooks 02 & 03.</p>`;
+
+  main.innerHTML = h;
+
+  main.querySelectorAll('.donebtn').forEach(b=>b.onclick=()=>{ state.done[b.dataset.k]=!state.done[b.dataset.k]; render(); });
+  main.querySelectorAll('.dbtn').forEach(b=>b.onclick=()=>{
+    const panel=document.getElementById(b.dataset.t);
+    const open=panel.classList.toggle('open');
+    b.setAttribute('aria-expanded',open);
+  });
+  main.querySelectorAll('.copy').forEach(b=>b.onclick=async()=>{
+    const txt=document.getElementById(b.dataset.c).querySelector('pre').innerText.replace(/^\$\s*/,'');
+    try{ await navigator.clipboard.writeText(txt); b.textContent='copied ✓'; setTimeout(()=>b.textContent='copy',1500);}catch(e){ b.textContent='select & copy'; }
+  });
+  const prev=document.getElementById('prev'), next=document.getElementById('next');
+  if(prev) prev.onclick=()=>{ if(state.current>0){state.current--;render();window.scrollTo({top:0});} };
+  if(next) next.onclick=()=>{ if(state.current<PHASES.length-1){state.current++;render();window.scrollTo({top:0});} };
+}
+
+function goPhase(i){ state.view='phase'; state.current=i; render(); window.scrollTo({top:0}); }
+
+function box(id,x,y,w,h,t1,t2,opts={}){
+  const fill=opts.fill||'#fff', stroke=opts.stroke||'var(--cobalt)', dash=opts.dash?'stroke-dasharray="6 4"':'', tc=opts.tc||'var(--ink)';
+  return `<g class="mapc" data-c="${id}" tabindex="0">
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="9" fill="${fill}" stroke="${stroke}" stroke-width="1.6" ${dash}/>
+    <text x="${x+12}" y="${y+21}" font-size="13" font-weight="600" fill="${tc}">${t1}</text>
+    ${t2?`<text x="${x+12}" y="${y+38}" font-size="10.5" fill="${opts.sc||'#6b7885'}">${t2}</text>`:''}
+  </g>`;
+}
+function arrow(x1,y1,x2,y2,label,lx,ly,dash){
+  return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#9AA8B5" stroke-width="1.6" ${dash?'stroke-dasharray="5 4"':''} marker-end="url(#ar)"/>`+
+    (label?`<text x="${lx}" y="${ly}" font-size="10" fill="#6b7885">${label}</text>`:'');
+}
+
+function renderMap(){
+  let h = `<div class="phase-eyebrow">Learn & practice</div>
+  <h2 class="phase-title">The whole system on one screen</h2>
+  <p class="phase-goal">Every phase you complete builds one piece of this picture. <b>Click any component</b> to see what it does, in plain language, and jump to the phase that builds it. If you can redraw this map from memory, you understand the migration.</p>
+  <div class="mapwrap"><svg viewBox="0 0 880 600" role="img" aria-label="Architecture map">
+    <defs><marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#9AA8B5"/></marker></defs>
+
+    ${box('vpc',20,192,580,330,'VPC · core-vpc','private network · 10.x ranges',{fill:'#F0F4FA',stroke:'var(--cobalt)',dash:true})}
+    ${box('cluster',40,228,540,270,'GKE cluster · gke-prod-1','private nodes · regional (3 zones) · control plane managed by Google',{fill:'#fff',stroke:'#1B2733'})}
+    ${box('routes',150,262,260,44,'Gateway + HTTPRoutes','routing rules as YAML in Git')}
+    ${box('devtron',430,262,130,44,'Devtron','CI/CD')}
+    ${box('nodes',60,336,330,110,'Nodes (VMs) → Pods','the autoscaling pool your apps run on')}
+    ${box('eso',430,336,130,44,'ESO','secret courier')}
+    <circle cx="105" cy="405" r="14" fill="var(--cobalt-soft)" stroke="var(--cobalt)"/><circle cx="150" cy="405" r="14" fill="var(--cobalt-soft)" stroke="var(--cobalt)"/><circle cx="195" cy="405" r="14" fill="var(--cobalt-soft)" stroke="var(--cobalt)"/>
+    <text x="222" y="409" font-size="11" fill="#6b7885">← pods (app copies)</text>
+
+    ${box('user',20,18,140,46,'👤 User / client','opens the app')}
+    ${box('dns',200,18,150,46,'🌐 DNS','name → IP · the cutover switch')}
+    ${box('lb',170,100,260,56,'Global HTTPS Load Balancer','🔒 TLS terminates here (was: App Gateway)')}
+
+    ${box('acr',630,60,220,56,'Azure ACR','your images — kept for now',{fill:'#1B2733',stroke:'#1B2733',tc:'#fff',sc:'#93A6B7'})}
+    ${box('proxy',630,160,220,56,'Artifact Registry proxy','pull-through cache of ACR')}
+    ${box('sm',630,270,220,56,'Secret Manager','passwords & keys · versioned vault')}
+    ${box('nat',630,410,220,50,'Cloud NAT','all outbound · nat-ip-1/2')}
+    ${box('internet',630,530,220,46,'☁ Internet','GitHub, APIs, apt…')}
+    ${box('sa',20,540,300,52,'IAM · gke-node-sa','least-privilege machine identity for every node')}
+
+    ${arrow(160,41,196,41)}
+    ${arrow(275,64,295,96)}
+    ${arrow(298,156,282,258,'1 request in',300,205)}
+    ${arrow(280,306,220,332)}
+    ${arrow(470,306,400,346,'deploys',445,330)}
+    ${arrow(430,362,394,368,'syncs',398,384)}
+    ${arrow(580,290,626,205,'image pulls',505,255)}
+    ${arrow(740,156,740,120,'first pull only',748,143)}
+    ${arrow(626,300,564,352,'Workload Identity',565,318)}
+    ${arrow(580,440,626,437,'egress',578,462)}
+    ${arrow(740,460,740,526)}
+    ${arrow(170,536,170,524,'',0,0,true)}
+  </svg></div>
+  <div class="mapinfo" id="mapinfo"><h4>Pick a component</h4>Click any box in the diagram — including the big VPC and cluster containers — to learn what it is and which phase builds it.</div>`;
+  main.innerHTML=h;
+
+  main.querySelectorAll('.mapc').forEach(g=>{
+    const act=()=>{
+      main.querySelectorAll('.mapc').forEach(x=>x.classList.remove('sel'));
+      g.classList.add('sel');
+      const m=MAPINFO[g.dataset.c], p=PHASES[m.ph];
+      const info=document.getElementById('mapinfo');
+      info.innerHTML=`<h4>${m.t}</h4>${m.d}<br><button class="gophase" data-i="${m.ph}">Built in Phase ${p.ph}: ${p.title} →</button>`;
+      info.querySelector('.gophase').onclick=e=>goPhase(+e.target.dataset.i);
+    };
+    g.onclick=act;
+    g.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();act();} };
+  });
+}
+
+function renderDrills(){
+  const solved=Object.keys(state.drills).length;
+  let h = `<div class="phase-eyebrow">Learn & practice · ${solved}/${DRILLS.length} solved</div>
+  <h2 class="phase-title">Debug drills</h2>
+  <p class="phase-goal">Real symptoms you WILL meet, safe to get wrong here. Read the terminal output like it's your screen, pick your move, and get mentor feedback on every option — including the wrong ones, because knowing <i>why</i> the tempting answer is wrong is half the skill. Solve a drill to unlock the real commands.</p>
+  <div class="phase-meta"><span class="chip">Mentor rule #1: evidence before action</span><span class="chip">get → describe → logs</span></div>`;
+  DRILLS.forEach((d,di)=>{
+    const done=!!state.drills[di];
+    h += `<article class="drill ${done?'solved':''}" id="drill-${di}">
+      <h3>Drill ${di+1} — ${d.t} ${done?'✓':''}</h3>
+      <div class="sym">${d.sym}</div>
+      <div class="q">${d.q}</div>
+      ${d.o.map((o,oi)=>`<button class="opt" data-d="${di}" data-o="${oi}">${String.fromCharCode(65+oi)}. ${o.t}</button>`).join('')}
+      <div class="fb"></div>
+      <div class="tipbox ${done?'show':''}">🧭 In real life you'd run:
+${d.tip}</div>
+    </article>`;
+  });
+  h += `<p class="note">Solved drills stay unlocked for this session. Mentor rule #2: when in doubt, describe the pod — the Events section is Kubernetes telling you exactly what's wrong.</p>`;
+  main.innerHTML=h;
+
+  main.querySelectorAll('.opt').forEach(o=>o.onclick=()=>{
+    const di=+o.dataset.d, oi=+o.dataset.o, d=DRILLS[di];
+    const card=document.getElementById('drill-'+di);
+    const fb=card.querySelector('.fb');
+    const ok=d.o[oi].c;
+    card.querySelectorAll('.opt').forEach(x=>x.classList.remove('ok','no'));
+    o.classList.add(ok?'ok':'no');
+    fb.className='fb show '+(ok?'good':'bad');
+    fb.innerHTML=(ok?'✅ ':'❌ ')+d.o[oi].f;
+    if(ok && !state.drills[di]){ state.drills[di]=true; card.classList.add('solved'); card.querySelector('.tipbox').classList.add('show'); renderNav(); }
+  });
+}
+
+function renderRef(){
+  let h = `<div class="phase-eyebrow">Learn & practice</div>
+  <h2 class="phase-title">Field reference</h2>
+  <p class="phase-goal">The lookup page: how kubectl commands are built, what pod statuses mean, the Azure→GCP dictionary, and every term from the tutorials in one searchable glossary.</p>
+
+  <section class="refsec">
+    <h3>Anatomy of a kubectl command</h3>
+    <div class="anat"><span class="a-bin">kubectl</span><span class="a-verb">describe</span><span class="a-res">pod</span><span class="a-name">myapp-7d4f8</span><span class="a-flag">-n pilot</span></div>
+    <div class="legend"><span><i style="background:#1c3a6e"></i>verb — what to do</span><span><i style="background:#0d3d3c"></i>resource type</span><span><i style="background:#4a3410"></i>which one</span><span><i style="background:#3a2a4d"></i>flags (-n = namespace)</span></div>
+    <table class="rtable"><tr><th>verb</th><th>what it does</th><th>when</th></tr>
+    <tr><td>get</td><td>List resources and their status</td><td>Always your first look</td></tr>
+    <tr><td>describe</td><td>Full detail + the <b>Events</b> section</td><td>Something looks wrong</td></tr>
+    <tr><td>logs (-f, --previous)</td><td>The app's own output; --previous = the crashed container</td><td>App is misbehaving</td></tr>
+    <tr><td>apply -f file.yaml</td><td>Create or update from YAML (declarative)</td><td>Making changes</td></tr>
+    <tr><td>exec -it POD -- sh</td><td>Open a shell inside a running container</td><td>Deep inspection</td></tr>
+    <tr><td>delete</td><td>Remove a resource (pods get recreated by their controller)</td><td>Carefully</td></tr></table>
+    <p style="margin-top:10px">🧭 The debugging ladder, always in this order: <b>get → describe → logs</b>. It diagnoses ~95% of pod problems without touching anything.</p>
+  </section>
+
+  <section class="refsec">
+    <h3>Pod status decoder</h3>
+    <table class="rtable"><tr><th>status</th><th>it means</th><th>first move</th></tr>
+    <tr><td>Pending</td><td>Not scheduled — no node has room, or constraints unsatisfiable</td><td>describe → Events; check autoscaler max</td></tr>
+    <tr><td>ContainerCreating</td><td>Normal startup: pulling image, mounting volumes</td><td>Wait; investigate only if minutes pass</td></tr>
+    <tr><td>ImagePullBackOff</td><td>Image download keeps failing: path, auth, or network (NAT)</td><td>describe → Events; verify image path</td></tr>
+    <tr><td>CrashLoopBackOff</td><td>Image fine — the app starts, then dies, repeatedly</td><td>logs --previous</td></tr>
+    <tr><td>OOMKilled</td><td>Used more memory than its limit; kernel killed it</td><td>Raise memory limit or fix the leak</td></tr>
+    <tr><td>Running, 0/1 Ready</td><td>Alive but failing its readiness probe — gets no traffic</td><td>describe → probe path/port vs app</td></tr>
+    <tr><td>Evicted</td><td>Node ran out of a resource; pod pushed off</td><td>Check node pressure; resource requests</td></tr>
+    <tr><td>Completed</td><td>A run-to-finish job ended successfully — not an error</td><td>Nothing 🙂</td></tr></table>
+  </section>
+
+  <section class="refsec">
+    <h3>Azure → GCP dictionary</h3>
+    <table class="rtable"><tr><th>you knew it as</th><th>here it's called</th><th>note</th></tr>
+    <tr><td>Subscription + RG</td><td>Project</td><td>One box for billing + permissions</td></tr>
+    <tr><td>VNet</td><td>VPC</td><td>Global in GCP; subnets are regional</td></tr>
+    <tr><td>NSG</td><td>VPC firewall rules</td><td>Ingress deny-by-default</td></tr>
+    <tr><td>NAT Gateway</td><td>Cloud NAT</td><td>Mandatory for private clusters</td></tr>
+    <tr><td>Application Gateway</td><td>Global external ALB (via Gateway API)</td><td>Built from YAML, not portal rules</td></tr>
+    <tr><td>AKS</td><td>GKE</td><td>Regional control plane is free</td></tr>
+    <tr><td>ACR</td><td>Artifact Registry</td><td>Remote mode = proxy of our ACR</td></tr>
+    <tr><td>Key Vault</td><td>Secret Manager</td><td>Synced in-cluster by ESO</td></tr>
+    <tr><td>Managed identity</td><td>Service account + Workload Identity</td><td>Same idea: no key files</td></tr>
+    <tr><td>Entra ID roles</td><td>Cloud IAM roles</td><td>Bind roles to identities</td></tr>
+    <tr><td>Azure Monitor / Log Analytics</td><td>Cloud Logging & Monitoring</td><td>Logs Explorer is your friend</td></tr>
+    <tr><td>Availability zone</td><td>Zone</td><td>Regional cluster = 3 zones</td></tr></table>
+  </section>
+
+  <section class="refsec">
+    <h3>Glossary</h3>
+    <input class="gsearch" id="gsearch" type="search" placeholder="Type to filter… e.g. NAT, pod, CIDR" aria-label="Search glossary">
+    <div id="glist">${GLOSSARY.map(g=>`<div class="gitem"><b>${g[0]}</b> — ${g[1]}</div>`).join('')}</div>
+  </section>`;
+  main.innerHTML=h;
+  const gs=document.getElementById('gsearch');
+  gs.oninput=()=>{ const q=gs.value.toLowerCase();
+    main.querySelectorAll('.gitem').forEach(it=>{ it.style.display=it.textContent.toLowerCase().includes(q)?'':'none'; }); };
+}
+
+function render(){
+  renderNav();
+  if(state.view==='map') renderMap();
+  else if(state.view==='drills') renderDrills();
+  else if(state.view==='ref') renderRef();
+  else renderPhase();
+}
+document.getElementById('menubtn').onclick=()=>document.getElementById('side').classList.toggle('open');
+render();
+</script>
+</body>
+</html>
